@@ -13,7 +13,7 @@ RescueFormat é o seu assistente inteligente definitivo para mapear, organizar e
 Para não precisar abrir múltiplos terminais, o projeto conta com um script inicializador:
 Basta dar **duplo-clique** no arquivo `Iniciar_RescueFormat.bat` localizado na raiz do projeto. Ele abrirá o Motor Python e a Interface React automaticamente.
 
-*(Se preferir fazer manualmente, rode `python -m uvicorn main:app --reload` na pasta `backend` e `npm run dev` na pasta `frontend`).*
+*(Se preferir fazer manualmente, rode `python -m uvicorn main:app --host 127.0.0.1 --port 8000` na pasta `backend` (instale antes com `pip install -r requirements.txt`) e `npm run dev` na pasta `frontend`).*
 
 ---
 

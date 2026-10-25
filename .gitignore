@@ -54,3 +54,7 @@ Realizar_Backup.bat
 *.njsproj
 *.sln
 *.sw?
+
+# Token de acesso local e senhas criptografadas (gerados pelo RescueFormat)
+.rescueformat_token
+Segredos.enc

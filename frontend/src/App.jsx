@@ -2,28 +2,46 @@ import React, { useState } from 'react';
 import { HardDrive, Shield, Trash2, CheckCircle, DownloadCloud, Box, Save, RotateCcw } from 'lucide-react';
 import './App.css';
 
+const MIN_PASSWORD_LENGTH = 8;
+
+// Chamadas vão para /api no próprio Vite, que repassa ao backend com o token de acesso.
+async function api(path, body) {
+  const options = body === undefined
+    ? {}
+    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const res = await fetch(`/api${path}`, options);
+  let payload = null;
+  try {
+    payload = await res.json();
+  } catch {
+    // resposta sem JSON (ex.: backend desligado)
+  }
+  if (!res.ok) {
+    const detail = payload && payload.detail;
+    const message = typeof detail === 'string' ? detail : `Erro HTTP ${res.status}`;
+    throw new Error(res.status === 502 || res.status === 504 ? 'O Motor Python não está rodando.' : message);
+  }
+  return payload;
+}
+
 function App() {
   const [scanData, setScanData] = useState(null);
   const [isScanning, setIsScanning] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
-  const [planSaved, setPlanSaved] = useState(false);
+  const [exportPassword, setExportPassword] = useState('');
+  const [exportPasswordConfirm, setExportPasswordConfirm] = useState('');
+  const [exportResult, setExportResult] = useState(null);
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const [unlockError, setUnlockError] = useState('');
 
   const startScan = async () => {
     setIsScanning(true);
     setScanData(null);
     setRecoveryMode(false);
+    setExportResult(null);
     try {
-      const res = await fetch('http://localhost:8000/api/scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
-      });
-      if (!res.ok) throw new Error(`Status HTTP: ${res.status}`);
-      const payload = await res.json();
-      
-      if (payload.status === 'error') throw new Error(payload.message);
+      const payload = await api('/scan', {});
       if (!payload.data || !payload.data.junk) throw new Error('Retorno da API não possui os dados esperados.');
-      
       setScanData(payload.data);
     } catch (err) {
       console.error(err);
@@ -34,9 +52,7 @@ function App() {
 
   const loadSavedPlan = async () => {
     try {
-      const res = await fetch('http://localhost:8000/api/load');
-      const payload = await res.json();
-      
+      const payload = await api('/load');
       if (payload.status === 'success' && payload.data) {
         setScanData(payload.data);
         setRecoveryMode(true);
@@ -45,7 +61,19 @@ function App() {
       }
     } catch (err) {
       console.error(err);
-      alert('Erro ao carregar o plano salvo.');
+      alert('Erro ao carregar o plano salvo: ' + err.message);
+    }
+  };
+
+  const unlockSecrets = async (e) => {
+    e.preventDefault();
+    setUnlockError('');
+    try {
+      const payload = await api('/unlock', { password: unlockPassword });
+      setScanData((prev) => ({ ...prev, ...payload.data, has_secrets: false }));
+      setUnlockPassword('');
+    } catch (err) {
+      setUnlockError(err.message);
     }
   };
 
@@ -57,20 +85,28 @@ function App() {
     setRecoveryMode(true);
   };
 
-  const exportPlan = async () => {
+  const passwordError = exportPassword && exportPassword.length < MIN_PASSWORD_LENGTH
+    ? `A senha precisa ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`
+    : exportPassword && exportPassword !== exportPasswordConfirm
+      ? 'As senhas não conferem.'
+      : '';
+
+  const exportPlan = async (e) => {
+    e.preventDefault();
+    if (passwordError) return;
+    setExportResult(null);
     try {
-      const res = await fetch('http://localhost:8000/api/export', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(scanData)
-      });
-      if (res.ok) {
-        setPlanSaved(true);
-        setTimeout(() => setPlanSaved(false), 5000);
-      }
+      // O backend usa os dados da última varredura; só enviamos a senha.
+      const payload = await api('/export', { password: exportPassword || null });
+      const skipped = payload.skipped_paths && payload.skipped_paths.length
+        ? ` Pastas ignoradas por nome inválido: ${payload.skipped_paths.join(', ')}`
+        : '';
+      setExportResult({ ok: true, message: payload.message + skipped });
+      setExportPassword('');
+      setExportPasswordConfirm('');
     } catch (err) {
       console.error(err);
-      alert('Erro ao exportar o plano.');
+      setExportResult({ ok: false, message: 'Erro ao exportar o plano: ' + err.message });
     }
   };
 
@@ -92,6 +128,25 @@ function App() {
           <h1><Shield size={48} /> Modo Sobrevivência</h1>
           <p>O Windows está formatado e novo! Recupere seus dados agora.</p>
           
+          {scanData.has_secrets && (
+            <form className="asset-box secure-box" onSubmit={unlockSecrets}>
+              <h3 style={{ color: 'var(--accent-amber)' }}>🔒 Senhas protegidas</h3>
+              <p>As senhas de Wi-Fi e a chave do Windows foram salvas criptografadas. Digite a senha que você escolheu na exportação.</p>
+              <div className="password-row">
+                <input
+                  type="password"
+                  className="password-input"
+                  placeholder="Senha do backup"
+                  value={unlockPassword}
+                  onChange={(e) => setUnlockPassword(e.target.value)}
+                  autoComplete="current-password"
+                />
+                <button type="submit" className="btn-secondary" disabled={!unlockPassword}>Desbloquear</button>
+              </div>
+              {unlockError && <p className="error-msg">{unlockError}</p>}
+            </form>
+          )}
+
           <div className="recovery-assets">
             {scanData.windows_key && scanData.windows_key !== "Não encontrada ou não autorizada" && (
               <div className="asset-box" style={{ borderColor: 'var(--accent-amber)' }}>
@@ -294,12 +349,40 @@ function App() {
 
           </div>
 
-          <div className="export-container">
-            <button onClick={exportPlan} className="btn-success">
+          <form className="export-container" onSubmit={exportPlan}>
+            <div className="asset-box secure-box">
+              <h3 style={{ color: 'var(--accent-amber)' }}>🔒 Proteger senhas de Wi-Fi e chave do Windows</h3>
+              <p>
+                Elas serão salvas criptografadas no backup. Você vai precisar desta senha depois da formatação.
+                Deixe em branco para <strong>não salvar</strong> esses dados.
+              </p>
+              <div className="password-row">
+                <input
+                  type="password"
+                  className="password-input"
+                  placeholder={`Senha (mín. ${MIN_PASSWORD_LENGTH} caracteres)`}
+                  value={exportPassword}
+                  onChange={(e) => setExportPassword(e.target.value)}
+                  autoComplete="new-password"
+                />
+                <input
+                  type="password"
+                  className="password-input"
+                  placeholder="Repita a senha"
+                  value={exportPasswordConfirm}
+                  onChange={(e) => setExportPasswordConfirm(e.target.value)}
+                  autoComplete="new-password"
+                />
+              </div>
+              {passwordError && <p className="error-msg">{passwordError}</p>}
+            </div>
+            <button type="submit" className="btn-success" disabled={Boolean(passwordError)}>
               <Save size={24} /> Gerar Scripts de Auto-Backup e Auto-Instalação
             </button>
-            {planSaved && <p className="success-msg">Mágica feita! Arquivos .bat e .json gerados na raiz do projeto.</p>}
-          </div>
+            {exportResult && (
+              <p className={exportResult.ok ? 'success-msg' : 'error-msg'}>{exportResult.message}</p>
+            )}
+          </form>
         </main>
       )}
     </div>
