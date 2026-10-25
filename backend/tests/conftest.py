@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -13,6 +14,7 @@ import security  # noqa: E402
 security.TOKEN_FILE = os.path.join(tempfile.mkdtemp(), "token")
 
 import main  # noqa: E402
+import scanner  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 TOKEN = {"X-RescueFormat-Token": "test-token"}
@@ -20,23 +22,44 @@ TOKEN = {"X-RescueFormat-Token": "test-token"}
 FAKE_SCAN = {
     "junk": [],
     "gems": [
-        {"path": r"C:\Users\teste\Projetos & Cia\100% pronto", "gem_id": "pasta_documents"},
-        {"path": 'C:\\Users\\teste\\aspas"maliciosas', "gem_id": "vscode"},
+        {"path": r"C:\Users\teste\Projetos & Cia\100% pronto", "gem_id": "pasta_documents", "kind": "dir",
+         "relative": r"Projetos & Cia\100% pronto", "optional": False, "size": 1000},
+        {"path": r"C:\Users\teste\AppData\Local\Android", "gem_id": "android_sdk", "kind": "dir",
+         "relative": r"AppData\Local\Android", "optional": True, "size": 5000},
     ],
     "large_files": [],
-    "installed_apps": ["Evil App & calc.exe", "100% Legit", "Tool | del C:\\*", 'Aspas" & calc'],
+    "installed_apps": ["Evil App & calc.exe", "100% Legit", "Programa Manual"],
+    "apps": {
+        "auto": [{"name": "Evil App & calc.exe", "id": "Evil.App", "source": "winget"},
+                 {"name": "100% Legit", "id": "Legit.App", "source": "winget"}],
+        "manual": ["Programa Manual"],
+    },
     "windows_key": "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE",
-    "wifi_passwords": [{"ssid": "CasaWifi", "password": "segredo123"}],
+    "windows_license": {"edition": "Windows", "channel": "OEM:DM", "activated": True, "key_source": "firmware"},
+    "wifi_passwords": [{"ssid": "CasaWifi", "password": "segredo123", "profile_xml": "<x/>"}],
     "disk_health": {"status": "ok", "message": ""},
     "files_by_category": {},
 }
 
 
+def fake_winget_export(path, excluded_ids=()):
+    packages = [{"PackageIdentifier": i} for i in ("Evil.App", "Legit.App") if i not in set(excluded_ids)]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"Sources": [{"Packages": packages}]}, f)
+    return len(packages)
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, "EXPORT_DIR", str(tmp_path))
-    monkeypatch.setattr(main, "PLAN_FILE", str(tmp_path / "Format_Master_Plan.json"))
-    monkeypatch.setattr(main, "SECRETS_FILE", str(tmp_path / "Segredos.enc"))
-    monkeypatch.setattr(main, "fast_scan", lambda path, depth: dict(FAKE_SCAN))
+    monkeypatch.setattr(main, "DEFAULT_EXPORT_DIR", str(tmp_path / "export"))
+    monkeypatch.setattr(main, "DRIVERS_RESERVE", 0)
+    monkeypatch.setattr(main, "list_drives", lambda: [])
+    monkeypatch.setattr(main, "fast_scan", lambda path, depth: json.loads(json.dumps(FAKE_SCAN)))
+    monkeypatch.setattr(scanner, "winget_export", fake_winget_export)
     monkeypatch.setattr(main, "_last_scan", None)
+    monkeypatch.setattr(main, "_loaded_dir", None)
     return TestClient(main.app, base_url="http://127.0.0.1")
+
+
+def export_file(name):
+    return os.path.join(main.DEFAULT_EXPORT_DIR, name)

@@ -1,8 +1,6 @@
 """Testes dos bugs corrigidos na Fase 2 do guia."""
 import os
 
-from conftest import TOKEN
-
 import main
 import scanner
 
@@ -99,29 +97,16 @@ def test_known_folders_have_all_ids():
 
 # --- 2.3 / 2.7 Scripts ----------------------------------------------------------
 
-def test_chrome_and_edge_sessions_do_not_collide(client, monkeypatch):
-    scan = {
-        "junk": [], "large_files": [], "installed_apps": ["App"], "windows_key": "", "wifi_passwords": [],
-        "disk_health": {}, "files_by_category": {},
-        "gems": [
-            {"path": r"C:\Users\João\AppData\Local\Google\Chrome\User Data\Default\Sessions", "gem_id": "chrome_sessions"},
-            {"path": r"C:\Users\João\AppData\Local\Microsoft\Edge\User Data\Default\Sessions", "gem_id": "edge_sessions"},
-        ],
-    }
-    monkeypatch.setattr(main, "fast_scan", lambda path, depth: scan)
-    client.post("/api/scan", json={}, headers=TOKEN)
-    assert client.post("/api/export", json={}, headers=TOKEN).status_code == 200
-
-    backup = open(os.path.join(main.EXPORT_DIR, "Realizar_Backup.bat"), encoding="utf-8").read()
-    assert r'"BKP_RESCUEFORMAT\chrome_sessions"' in backup
-    assert r'"BKP_RESCUEFORMAT\edge_sessions"' in backup
-    assert "João" in backup
+def test_backup_destination_is_unique_per_gem():
+    """Cada item vai para Pastas\\<gem_id> (backup.ps1), então Chrome e Edge não colidem."""
+    script = open(os.path.join(main.SCRIPTS_DIR, "backup.ps1"), encoding="utf-8").read()
+    assert r"Join-Path $root ('Pastas\' + $gem.gem_id)" in script
+    ids = list(scanner.HIDDEN_GEMS) + list(scanner.KNOWN_FOLDERS)
+    assert len(ids) == len(set(ids))
 
 
-def test_bat_files_switch_to_utf8(client):
-    client.post("/api/scan", json={}, headers=TOKEN)
-    client.post("/api/export", json={}, headers=TOKEN)
-    for name in ("Instalar_Tudo.bat", "Realizar_Backup.bat"):
-        raw = open(os.path.join(main.EXPORT_DIR, name), "rb").read()
-        # sem BOM (quebraria o @echo off); CRLF é o padrão do .bat no Windows
+def test_bat_wrappers_switch_to_utf8():
+    for name in ("Instalar_Tudo.bat", "Realizar_Backup.bat", "Restaurar_Tudo.bat"):
+        raw = open(os.path.join(main.SCRIPTS_DIR, name), "rb").read()
+        # sem BOM (quebraria o @echo off)
         assert raw.replace(b"\r\n", b"\n").startswith(b"@echo off\nchcp 65001 >nul\n")

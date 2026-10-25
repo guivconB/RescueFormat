@@ -124,7 +124,9 @@ Isso também elimina a necessidade de varrer o disco inteiro para achar as gems.
 
 ---
 
-## Fase 3 — Backup e restauração mais confiáveis
+## Fase 3 — Backup e restauração mais confiáveis ✅ implementada
+
+> Implementada: programas via `winget list`/`winget export` com lista "baixar manualmente" e seleção; backup e restauração em scripts PowerShell fixos (`backend/scripts/`) com `robocopy`, resumo e log; escolha do destino com checagem de espaço; `Restaurar_Tudo.bat` (drivers → Wi-Fi → pastas → programas); drivers só com administrador; chave OEM da placa-mãe e tipo de licença; 9 novas gems (arquivos e pastas) e opcionais desmarcadas. O cofre passou a usar PBKDF2 para o PowerShell conseguir abri-lo. Também adiantou parte do 4.2 (seleção de pastas e programas). Testes em `backend/tests/test_phase3.py`.
 
 ### 3.1 Reinstalação de programas: usar `winget export`/`import`
 **Onde:** `main.py:55-58`, `scanner.py:67-89`.

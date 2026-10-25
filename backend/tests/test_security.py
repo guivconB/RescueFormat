@@ -1,9 +1,9 @@
 import json
 import os
 
-from conftest import TOKEN
+import main
 
-import batscript
+from conftest import TOKEN, export_file
 
 
 # --- 1.1 Acesso à API -------------------------------------------------------
@@ -64,48 +64,35 @@ def test_export_requires_previous_scan(client):
 
 def test_export_ignores_client_data(client):
     client.post("/api/scan", json={}, headers=TOKEN)
-    evil = {"password": None, "gems": [{"path": "x\" & calc & \"", "gem_id": "x"}]}
+    evil = {"password": None, "gems": [{"path": "x\" & calc & \"", "gem_id": "x"}],
+            "apps": {"auto": [{"name": "x", "id": "Evil.Injected", "source": "winget"}]}}
     assert client.post("/api/export", json=evil, headers=TOKEN).status_code == 200
-    import main
-    with open(main.PLAN_FILE, encoding="utf-8") as f:
+    with open(export_file("Format_Master_Plan.json"), encoding="utf-8") as f:
         plan = json.load(f)
     assert all("calc" not in g["path"] for g in plan["gems"])
+    assert "Evil.Injected" not in json.dumps(plan)
 
 
-def test_bat_scripts_are_escaped(client):
-    import main
+def test_scripts_are_static_and_contain_no_scan_data(client):
+    """Os scripts são sempre os mesmos arquivos; os dados ficam só no JSON."""
     client.post("/api/scan", json={}, headers=TOKEN)
-    r = client.post("/api/export", json={}, headers=TOKEN)
-    assert r.status_code == 200
-    assert r.json()["skipped_paths"] == ['C:\\Users\\teste\\aspas"maliciosas']
-
-    install = open(os.path.join(main.EXPORT_DIR, "Instalar_Tudo.bat"), encoding="utf-8").read()
-    assert "echo Instalando: Evil App ^& calc.exe" in install
-    assert 'winget install --name "Evil App & calc.exe"' in install
-    assert "echo Instalando: 100%% Legit" in install
-    assert "echo Instalando: Tool ^| del C:\\*" in install
-    assert 'winget install --name "Aspas & calc"' in install  # aspas removidas
-
-    backup = open(os.path.join(main.EXPORT_DIR, "Realizar_Backup.bat"), encoding="utf-8").read()
-    assert r'xcopy "C:\Users\teste\Projetos & Cia\100%% pronto" "BKP_RESCUEFORMAT\pasta_documents"' in backup
-    assert "maliciosas" not in backup
-
-
-def test_escape_helpers():
-    assert batscript.echo_text("a^b&c|d<e>f(g)h%i\"j\nk") == "a^^b^&c^|d^<e^>f^(g^)h%%ijk"
-    assert batscript.quoted("50% & mais") == "50%% & mais"
+    assert client.post("/api/export", json={}, headers=TOKEN).status_code == 200
+    for name in ("Realizar_Backup.bat", "Restaurar_Tudo.bat", "Instalar_Tudo.bat", "backup.ps1", "restaurar.ps1"):
+        content = open(export_file(name), encoding="utf-8-sig").read()
+        original = open(os.path.join(main.SCRIPTS_DIR, name), encoding="utf-8").read()
+        assert content == original  # modo texto já normaliza CRLF
+        assert "Evil" not in content and "Projetos" not in content
 
 
 # --- 1.3 Segredos criptografados -------------------------------------------
 
 def test_export_without_password_does_not_save_secrets(client):
-    import main
     client.post("/api/scan", json={}, headers=TOKEN)
     r = client.post("/api/export", json={}, headers=TOKEN)
     assert r.json()["secrets_saved"] is False
-    raw = open(main.PLAN_FILE, encoding="utf-8").read()
+    raw = open(export_file("Format_Master_Plan.json"), encoding="utf-8").read()
     assert "segredo123" not in raw and "AAAAA-BBBBB" not in raw
-    assert not os.path.exists(main.SECRETS_FILE)
+    assert not os.path.exists(export_file("Segredos.enc"))
 
 
 def test_short_password_is_rejected(client):
@@ -114,12 +101,11 @@ def test_short_password_is_rejected(client):
 
 
 def test_secrets_roundtrip(client):
-    import main
     client.post("/api/scan", json={}, headers=TOKEN)
     r = client.post("/api/export", json={"password": "minha-senha-forte"}, headers=TOKEN)
     assert r.json()["secrets_saved"] is True
 
-    for path in (main.PLAN_FILE, main.SECRETS_FILE):
+    for path in (export_file("Format_Master_Plan.json"), export_file("Segredos.enc")):
         raw = open(path, encoding="utf-8").read()
         assert "segredo123" not in raw and "AAAAA-BBBBB" not in raw
 

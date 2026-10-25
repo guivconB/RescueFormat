@@ -26,20 +26,35 @@ Ao abrir a interface no navegador (`http://localhost:5173`), clique em **"Mapear
 - 🔵 **Arquivos Pesados:** Tudo acima de 100MB no seu PC.
 - 💻 **Programas Instalados:** Tudo o que consta no Registro do Windows.
 
-Após revisar, role até o final e clique em **"Gerar Scripts de Auto-Backup"**. 
-Isto criará uma pasta chamada **`Arquivos_de_Backup_Gerados`** na raiz do projeto contendo:
-- `Format_Master_Plan.json` (A memória do sistema)
-- `Instalar_Tudo.bat` (Para o PC novo baixar as coisas)
-- `Realizar_Backup.bat` (Caminhão de mudança)
+Revise e **desmarque** o que não quiser levar (pastas grandes como o Android SDK já vêm desmarcadas). Os programas aparecem em duas listas: os que o winget reinstala sozinho e os que você precisa baixar à mão.
 
-⚠️ **Muito importante:** Copie a pasta `Arquivos_de_Backup_Gerados` e este projeto inteiro para o seu HD Externo/Pen Drive!
+No final da página:
+1. Escolha uma senha para proteger as senhas de Wi-Fi e a chave do Windows (opcional).
+2. Escolha **onde gravar** o backup (pen drive, HD externo ou a pasta do projeto). O app confere se há espaço.
+3. Clique em **"Gerar Scripts de Backup e Restauração"**.
+
+A pasta escolhida (`RescueFormat_Backup` no pen drive, ou `Arquivos_de_Backup_Gerados` no projeto) recebe:
+- `Format_Master_Plan.json` (a memória do sistema)
+- `Segredos.enc` (senhas de Wi-Fi e chave do Windows, criptografadas)
+- `programas.json` (lista do winget)
+- `Realizar_Backup.bat` → copia as pastas marcadas para `Pastas\` e exporta os drivers (pede permissão de administrador)
+- `Restaurar_Tudo.bat` → usado no PC formatado
+- `Instalar_Tudo.bat` → só reinstala os programas
+
+Depois de gerar, **dê duplo-clique em `Realizar_Backup.bat`** dentro dessa pasta.
+
+⚠️ **Muito importante:** se gravou na pasta do projeto, copie-a para um HD Externo/Pen Drive antes de formatar!
 
 ### 2. Modo Pós-Formatação (A Restauração / Guia de Sobrevivência)
 Você formatou o PC e ele está limpinho!
-Abra este projeto de dentro do seu HD Externo, inicie o `Iniciar_RescueFormat.bat` novamente e clique em **"Carregar Plano Salvo (Pós-Formatação)"**.
+Abra a pasta do backup e dê **duplo-clique em `Restaurar_Tudo.bat`**. Não precisa de Python nem de Node. Ele:
+1. Reinstala os drivers exportados (inclusive o de Wi-Fi);
+2. Pede a senha do backup e reconecta suas redes Wi-Fi (e mostra a chave do Windows);
+3. Devolve cada pasta para o lugar certo no Windows novo, mesmo que seu nome de usuário mude;
+4. Reinstala os programas pelo winget.
 
-A interface vai entrar no "Modo Recuperação", agindo como seu **Guia de Sobrevivência**. Ela lerá o JSON salvo e te mostrará:
-* A chave original do seu Windows.
-* Suas senhas antigas de Wi-Fi.
-* Textos de tutoriais nativos ensinando onde colar cada pasta oculta no Windows novo (ex: usando `%appdata%`).
-* Botões para buscar rapidamente tutoriais extras no Google/YouTube.
+Se quiser o guia visual, abra este projeto, inicie o `Iniciar_RescueFormat.bat` e clique em **"Carregar Plano Salvo (Pós-Formatação)"**. O app procura o backup na pasta do projeto e em todos os pen drives/HDs e mostra:
+* A licença do Windows (e se ela se reativa sozinha) e a chave salva.
+* Suas senhas antigas de Wi-Fi (após digitar a senha do backup).
+* Onde cada pasta deve ir no Windows novo, com tutoriais.
+* Os programas que precisam ser baixados à mão.

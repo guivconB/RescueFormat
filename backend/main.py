@@ -1,29 +1,33 @@
 import json
 import os
+import shutil
+from datetime import datetime
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+import scanner
 import vault
-from batscript import UnsafeValue, echo_text, quoted
-from scanner import fast_scan
+from drives import list_drives
+from scanner import NO_WINDOWS_KEY, fast_scan, folder_size
 from security import PROJECT_ROOT, LocalOnlyMiddleware, load_or_create_token, resolve_scan_path
 
-EXPORT_DIR = os.path.join(PROJECT_ROOT, "Arquivos_de_Backup_Gerados")
-PLAN_FILE = os.path.join(EXPORT_DIR, "Format_Master_Plan.json")
-SECRETS_FILE = os.path.join(EXPORT_DIR, "Segredos.enc")
-NO_WINDOWS_KEY = "Não encontrada ou não autorizada"
-
-# Os .bat são gravados em UTF-8; chcp 65001 faz o cmd ler assim, para que
-# caminhos com acento (ex.: C:\Users\João) funcionem.
-BAT_HEADER = "@echo off\nchcp 65001 >nul\n"
+DEFAULT_EXPORT_DIR = os.path.join(PROJECT_ROOT, "Arquivos_de_Backup_Gerados")
+SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts")
+PLAN_NAME = "Format_Master_Plan.json"
+SECRETS_NAME = "Segredos.enc"
+PROGRAMS_NAME = "programas.json"
+# Espaço reservado para os drivers exportados pelo DISM
+DRIVERS_RESERVE = 2 * 1024**3
 
 app = FastAPI(title="RescueFormat API", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(LocalOnlyMiddleware, token=load_or_create_token())
 
 # Resultado da última varredura. A exportação usa SEMPRE estes dados, nunca
-# dados enviados pelo navegador, para que ninguém consiga injetar comandos nos .bat.
+# dados enviados pelo navegador; o navegador só escolhe o que tirar da lista.
 _last_scan: dict | None = None
+# Pasta do último backup aberto no Modo Pós-Formatação
+_loaded_dir: str | None = None
 
 
 class ScanRequest(BaseModel):
@@ -35,6 +39,10 @@ class ExportRequest(BaseModel):
     # Senha para criptografar as senhas de Wi-Fi e a chave do Windows.
     # Vazia/ausente = esses dados não são salvos.
     password: str | None = Field(None, max_length=256)
+    # "project" (pasta do projeto) ou a raiz de uma unidade listada em /api/drives, ex.: "E:\\"
+    destination: str = Field("project", max_length=16)
+    excluded_gems: list[str] = Field(default_factory=list, max_length=500)
+    excluded_packages: list[str] = Field(default_factory=list, max_length=5000)
 
 
 class UnlockRequest(BaseModel):
@@ -54,6 +62,28 @@ def scan_directory(req: ScanRequest):
     return {"status": "success", "data": data}
 
 
+def _destinations() -> list[dict]:
+    try:
+        project_free = shutil.disk_usage(PROJECT_ROOT).free
+    except OSError:
+        project_free = 0
+    project = {
+        "id": "project",
+        "label": "Pasta do projeto",
+        "path": DEFAULT_EXPORT_DIR,
+        "free": project_free,
+        "removable": False,
+        "system_disk": os.path.splitdrive(PROJECT_ROOT)[0].upper() == os.environ.get("SystemDrive", "C:").upper(),
+    }
+    return [project] + [{**d, "system_disk": False} for d in list_drives()]
+
+
+@app.get("/api/drives")
+def get_drives():
+    """Onde o backup pode ser gravado, com o espaço livre de cada lugar."""
+    return {"status": "success", "drives": _destinations(), "drivers_reserve": DRIVERS_RESERVE}
+
+
 def _extract_secrets(scan: dict) -> dict:
     key = scan.get("windows_key")
     return {
@@ -62,48 +92,20 @@ def _extract_secrets(scan: dict) -> dict:
     }
 
 
-def _write_install_script(path: str, apps: list[str]) -> None:
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(BAT_HEADER)
-        f.write("echo === Iniciando Auto-Instalador RescueFormat ===\n")
-        for app_name in apps:
-            name = str(app_name).replace('"', "")
-            f.write(f"echo Instalando: {echo_text(name)}\n")
-            f.write(f'winget install --name "{quoted(name)}" --accept-package-agreements --accept-source-agreements\n')
-        f.write("echo Instalacao concluida!\npause\n")
-
-
-def _write_backup_script(path: str, gems: list[dict]) -> list[str]:
-    skipped = []
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(BAT_HEADER)
-        f.write("echo === Iniciando Caminhao de Mudanca (Auto-Backup) ===\n")
-        f.write('mkdir "BKP_RESCUEFORMAT" 2>nul\n')
-
-        f.write("echo.\n")
-        f.write("echo === Exportando Drivers do Sistema (Execute como Administrador se der erro) ===\n")
-        f.write('mkdir "BKP_RESCUEFORMAT\\Meus_Drivers" 2>nul\n')
-        f.write('dism /online /export-driver /destination:"%CD%\\BKP_RESCUEFORMAT\\Meus_Drivers"\n')
-        f.write("echo Drivers exportados com sucesso!\n\n")
-
-        for gem in gems:
-            src = gem["path"]
-            # Destino pelo gem_id (único): pastas com o mesmo nome, como as
-            # "Sessions" do Chrome e do Edge, não se sobrescrevem.
-            try:
-                line = f'xcopy "{quoted(src)}" "BKP_RESCUEFORMAT\\{quoted(gem["gem_id"])}" /E /I /H /Y\n'
-            except UnsafeValue:
-                skipped.append(src)
-                continue
-            f.write(f"echo Copiando {echo_text(gem['gem_id'])}...\n")
-            f.write(line)
-        f.write("echo Backup concluido! Arraste a pasta BKP_RESCUEFORMAT para o Pen Drive.\npause\n")
-    return skipped
+def _copy_scripts(export_dir: str) -> None:
+    """Copia os scripts fixos. Os .ps1 vão com BOM (o PowerShell 5 do Windows
+    precisa dele para ler acentos) e os .bat com quebra de linha do Windows."""
+    for name in os.listdir(SCRIPTS_DIR):
+        with open(os.path.join(SCRIPTS_DIR, name), "r", encoding="utf-8") as f:
+            text = f.read()
+        encoding = "utf-8-sig" if name.endswith(".ps1") else "utf-8"
+        with open(os.path.join(export_dir, name), "w", encoding=encoding, newline="\r\n") as f:
+            f.write(text.replace("\r\n", "\n"))
 
 
 @app.post("/api/export")
 def export_plan(req: ExportRequest):
-    """Salva o arquivo de 'memória' e gera os scripts de Auto-Instalação e Auto-Backup."""
+    """Grava o plano, o cofre de senhas, a lista do winget e os scripts de backup e restauração."""
     if _last_scan is None:
         raise HTTPException(409, "Nenhuma varredura nesta sessão. Clique em 'Mapear Sistema Agora' e tente de novo.")
 
@@ -111,59 +113,106 @@ def export_plan(req: ExportRequest):
     if password and len(password) < vault.MIN_PASSWORD_LENGTH:
         raise HTTPException(400, f"A senha precisa ter pelo menos {vault.MIN_PASSWORD_LENGTH} caracteres.")
 
+    destination = next((d for d in _destinations() if d["id"] == req.destination), None)
+    if destination is None:
+        raise HTTPException(400, "Destino inválido. Atualize a lista de unidades e escolha de novo.")
+    export_dir = destination["path"]
+
+    excluded_gems = set(req.excluded_gems)
+    gems = [g for g in _last_scan.get("gems", []) if g["gem_id"] not in excluded_gems]
+    already_copied = folder_size(os.path.join(export_dir, "Pastas")) if os.path.isdir(export_dir) else 0
+    needed = sum(g.get("size", 0) for g in gems) + DRIVERS_RESERVE - already_copied
+    if needed > destination["free"]:
+        raise HTTPException(400, f"Espaço insuficiente em {destination['label']}: precisa de "
+                                 f"{needed / 1024**3:.1f} GB e há {destination['free'] / 1024**3:.1f} GB livres. "
+                                 "Desmarque pastas ou escolha outro destino.")
+
+    excluded_packages = set(req.excluded_packages)
+    apps = _last_scan.get("apps", {"auto": [], "manual": []})
     secrets_data = _extract_secrets(_last_scan)
     has_secret_content = bool(secrets_data["windows_key"] or secrets_data["wifi_passwords"])
     save_secrets = bool(password) and has_secret_content
 
     plan = {k: v for k, v in _last_scan.items() if k not in ("windows_key", "wifi_passwords")}
-    plan["has_secrets"] = save_secrets
+    plan.update({
+        "gems": gems,
+        "apps": {"auto": [p for p in apps["auto"] if p["id"] not in excluded_packages], "manual": apps["manual"]},
+        "has_secrets": save_secrets,
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+        "computer_name": os.environ.get("COMPUTERNAME"),
+    })
 
-    os.makedirs(EXPORT_DIR, exist_ok=True)
+    try:
+        os.makedirs(export_dir, exist_ok=True)
+        secrets_path = os.path.join(export_dir, SECRETS_NAME)
+        if save_secrets:
+            vault.save(secrets_path, secrets_data, password)
+        elif os.path.exists(secrets_path):
+            os.remove(secrets_path)  # remove cofre de uma exportação anterior
 
+        programs = scanner.winget_export(os.path.join(export_dir, PROGRAMS_NAME), excluded_packages)
+        plan["winget_exported"] = programs is not None
+        with open(os.path.join(export_dir, PLAN_NAME), "w", encoding="utf-8") as f:
+            json.dump(plan, f, indent=4, ensure_ascii=False)
+        _copy_scripts(export_dir)
+    except OSError as e:
+        raise HTTPException(500, f"Não foi possível gravar em {export_dir}: {e}")
+
+    notes = []
     if save_secrets:
-        vault.save(SECRETS_FILE, secrets_data, password)
-    elif os.path.exists(SECRETS_FILE):
-        os.remove(SECRETS_FILE)  # remove cofre de uma exportação anterior
-
-    with open(PLAN_FILE, "w", encoding="utf-8") as f:
-        json.dump(plan, f, indent=4, ensure_ascii=False)
-
-    _write_install_script(os.path.join(EXPORT_DIR, "Instalar_Tudo.bat"), plan.get("installed_apps", []))
-    skipped = _write_backup_script(os.path.join(EXPORT_DIR, "Realizar_Backup.bat"), plan.get("gems", []))
-
-    if save_secrets:
-        message = "Plano exportado! Senhas de Wi-Fi e chave do Windows salvas criptografadas."
+        notes.append("senhas de Wi-Fi e chave do Windows salvas criptografadas")
     elif has_secret_content:
-        message = "Plano exportado! Senhas de Wi-Fi e chave do Windows NÃO foram salvas (sem senha)."
-    else:
-        message = "Plano exportado! Scripts .bat criados com sucesso!"
-    return {"status": "success", "message": message, "secrets_saved": save_secrets, "skipped_paths": skipped}
+        notes.append("senhas de Wi-Fi e chave do Windows NÃO salvas (sem senha)")
+    if programs is None:
+        notes.append("lista do winget não gerada (winget indisponível)")
+    message = f"Plano exportado em {export_dir}. Agora execute Realizar_Backup.bat nessa pasta"
+    if notes:
+        message += " (" + "; ".join(notes) + ")"
+    return {
+        "status": "success",
+        "message": message + ".",
+        "export_dir": export_dir,
+        "secrets_saved": save_secrets,
+        "programs": programs,
+    }
+
+
+def _find_backups() -> list[str]:
+    """Pastas de backup existentes: a do projeto e a de cada unidade."""
+    candidates = [DEFAULT_EXPORT_DIR] + [d["path"] for d in list_drives()]
+    return [c for c in candidates if os.path.isfile(os.path.join(c, PLAN_NAME))]
 
 
 @app.get("/api/load")
 def load_plan():
     """
-    Chamado no 'Modo Pós-Formatação'. Lê o arquivo gerado antes da formatação
-    para exibir o Guia de Sobrevivência e as instruções de restauração.
+    Chamado no 'Modo Pós-Formatação'. Procura o backup mais recente (na pasta do
+    projeto ou em qualquer pen drive/HD) e devolve o Guia de Sobrevivência.
     """
-    if not os.path.exists(PLAN_FILE):
+    global _loaded_dir
+    found = _find_backups()
+    if not found:
         return {"status": "not_found", "mode": "scanner", "message": "Nenhum plano encontrado. Você está no Modo Pré-Formatação."}
+    backup_dir = max(found, key=lambda d: os.path.getmtime(os.path.join(d, PLAN_NAME)))
     try:
-        with open(PLAN_FILE, "r", encoding="utf-8") as f:
+        with open(os.path.join(backup_dir, PLAN_NAME), "r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
         raise HTTPException(500, f"Erro ao ler plano: {e}")
-    data["has_secrets"] = bool(data.get("has_secrets")) and os.path.exists(SECRETS_FILE)
+    _loaded_dir = backup_dir
+    data["has_secrets"] = bool(data.get("has_secrets")) and os.path.exists(os.path.join(backup_dir, SECRETS_NAME))
+    data["backup_dir"] = backup_dir
     return {"status": "success", "mode": "recovery", "data": data}
 
 
 @app.post("/api/unlock")
 def unlock_secrets(req: UnlockRequest):
     """Descriptografa as senhas de Wi-Fi e a chave do Windows salvas no export."""
-    if not os.path.exists(SECRETS_FILE):
+    secrets_path = os.path.join(_loaded_dir or DEFAULT_EXPORT_DIR, SECRETS_NAME)
+    if not os.path.exists(secrets_path):
         raise HTTPException(404, "Nenhum arquivo de senhas encontrado.")
     try:
-        data = vault.load(SECRETS_FILE, req.password)
+        data = vault.load(secrets_path, req.password)
     except vault.WrongPassword:
         raise HTTPException(401, "Senha incorreta.")
     except (OSError, ValueError, KeyError) as e:

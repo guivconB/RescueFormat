@@ -584,3 +584,22 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* Saúde do disco sem confirmação (Fase 2) */
 .health-indicator.unknown { border: 1px solid var(--text-muted); color: var(--text-secondary); background: var(--glass-bg); }
+
+/* === FASE 3: seleção, destino e licença === */
+.check-row { display: flex; align-items: center; gap: 10px; cursor: pointer; width: 100%; }
+.check-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent-emerald); flex-shrink: 0; cursor: pointer; }
+.check-row .friendly-title, .check-row .friendly-title-gem { flex: 1; min-width: 0; }
+.selectable.unchecked { opacity: 0.45; }
+.badge-muted { color: var(--text-secondary); background: var(--glass-bg); border: 1px solid var(--glass-border); }
+.list-heading {
+  font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-muted); padding-top: 12px; border: none !important; background: none !important;
+}
+.destination-select { width: 100%; cursor: pointer; }
+.destination-select option { background: var(--bg-base); color: var(--text-primary); }
+.warning-msg { color: var(--accent-amber); font-weight: 500; margin-top: 12px; margin-bottom: 0; }
+.license-line { color: var(--text-secondary); font-size: 0.9rem; max-width: 720px; margin: 12px auto 0; }
+.auto-restore-box { max-width: 760px; margin: 24px auto 0; border-color: rgba(52, 211, 153, 0.35); }
+.auto-restore-box p { color: var(--text-secondary); }
+.inline-code { display: inline !important; padding: 2px 6px !important; font-size: 0.85em !important; word-break: break-all; }
+a.badge { text-decoration: none; color: var(--accent-blue); background: var(--accent-blue-glow); }
