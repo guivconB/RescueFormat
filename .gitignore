@@ -41,9 +41,9 @@ frontend/build/
 # Arquivos gerados pelo próprio RescueFormat (Backup pessoal do usuário)
 Arquivos_de_Backup_Gerados/
 BKP_RESCUEFORMAT/
-Format_Master_Plan.json
-Instalar_Tudo.bat
-Realizar_Backup.bat
+/Format_Master_Plan.json
+/Instalar_Tudo.bat
+/Realizar_Backup.bat
 
 # Pastas de configuração de IDEs (VSCode, Antigravity, IntelliJ)
 .vscode/
