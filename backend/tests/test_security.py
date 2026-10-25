@@ -87,7 +87,7 @@ def test_bat_scripts_are_escaped(client):
     assert 'winget install --name "Aspas & calc"' in install  # aspas removidas
 
     backup = open(os.path.join(main.EXPORT_DIR, "Realizar_Backup.bat"), encoding="utf-8").read()
-    assert r'xcopy "C:\Users\teste\Projetos & Cia\100%% pronto" "BKP_RESCUEFORMAT\100%% pronto"' in backup
+    assert r'xcopy "C:\Users\teste\Projetos & Cia\100%% pronto" "BKP_RESCUEFORMAT\pasta_documents"' in backup
     assert "maliciosas" not in backup
 
 

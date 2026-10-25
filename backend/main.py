@@ -14,6 +14,10 @@ PLAN_FILE = os.path.join(EXPORT_DIR, "Format_Master_Plan.json")
 SECRETS_FILE = os.path.join(EXPORT_DIR, "Segredos.enc")
 NO_WINDOWS_KEY = "Não encontrada ou não autorizada"
 
+# Os .bat são gravados em UTF-8; chcp 65001 faz o cmd ler assim, para que
+# caminhos com acento (ex.: C:\Users\João) funcionem.
+BAT_HEADER = "@echo off\nchcp 65001 >nul\n"
+
 app = FastAPI(title="RescueFormat API", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(LocalOnlyMiddleware, token=load_or_create_token())
 
@@ -60,7 +64,7 @@ def _extract_secrets(scan: dict) -> dict:
 
 def _write_install_script(path: str, apps: list[str]) -> None:
     with open(path, "w", encoding="utf-8") as f:
-        f.write("@echo off\n")
+        f.write(BAT_HEADER)
         f.write("echo === Iniciando Auto-Instalador RescueFormat ===\n")
         for app_name in apps:
             name = str(app_name).replace('"', "")
@@ -72,7 +76,7 @@ def _write_install_script(path: str, apps: list[str]) -> None:
 def _write_backup_script(path: str, gems: list[dict]) -> list[str]:
     skipped = []
     with open(path, "w", encoding="utf-8") as f:
-        f.write("@echo off\n")
+        f.write(BAT_HEADER)
         f.write("echo === Iniciando Caminhao de Mudanca (Auto-Backup) ===\n")
         f.write('mkdir "BKP_RESCUEFORMAT" 2>nul\n')
 
@@ -84,9 +88,10 @@ def _write_backup_script(path: str, gems: list[dict]) -> list[str]:
 
         for gem in gems:
             src = gem["path"]
-            folder_name = os.path.basename(src.rstrip("\\"))
+            # Destino pelo gem_id (único): pastas com o mesmo nome, como as
+            # "Sessions" do Chrome e do Edge, não se sobrescrevem.
             try:
-                line = f'xcopy "{quoted(src)}" "BKP_RESCUEFORMAT\\{quoted(folder_name)}" /E /I /H /Y\n'
+                line = f'xcopy "{quoted(src)}" "BKP_RESCUEFORMAT\\{quoted(gem["gem_id"])}" /E /I /H /Y\n'
             except UnsafeValue:
                 skipped.append(src)
                 continue

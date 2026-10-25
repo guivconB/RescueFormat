@@ -193,6 +193,10 @@ function App() {
                   'edge_sessions': 'Aperte as teclas [Win + R], digite "%localappdata%" e navegue até Microsoft\\Edge\\User Data\\Default. Cole a pasta Sessions.',
                   'pasta_documents': 'Simplesmente abra sua nova pasta Documentos do Windows e cole tudo.',
                   'pasta_desktop': 'Simplesmente abra sua nova Área de Trabalho e cole os arquivos.',
+                  'pasta_pictures': 'Abra a pasta Imagens do Windows novo e cole o conteúdo do backup.',
+                  'pasta_videos': 'Abra a pasta Vídeos do Windows novo e cole o conteúdo do backup.',
+                  'pasta_music': 'Abra a pasta Músicas do Windows novo e cole o conteúdo do backup.',
+                  'pasta_downloads': 'Abra a pasta Downloads do Windows novo e cole o conteúdo do backup.',
                 };
                 const instruction = tutorials[g.gem_id] || 'Copie a pasta do seu backup e cole no caminho exato indicado abaixo no novo computador.';
 
@@ -236,8 +240,13 @@ function App() {
         <p>O Assistente de IA Definitivo para Backup e Formatação.</p>
         
         {scanData && scanData.disk_health && (
-          <div className={`health-indicator ${scanData.disk_health.status === 'ok' ? 'ok' : 'warning'}`}>
-            {scanData.disk_health.status === 'ok' ? '🩺 HD/SSD 100% Saudável (S.M.A.R.T OK)' : '⚠️ ALERTA: Disco falhando! Formatar não vai resolver lentidão.'}
+          <div
+            className={`health-indicator ${['ok', 'warning'].includes(scanData.disk_health.status) ? scanData.disk_health.status : 'unknown'}`}
+            title={(scanData.disk_health.disks || []).map((d) => `${d.name} (${d.media}): ${d.health}`).join('\n')}
+          >
+            {scanData.disk_health.status === 'ok' && '🩺 HD/SSD saudável segundo o Windows'}
+            {scanData.disk_health.status === 'warning' && `⚠️ ${scanData.disk_health.message} Formatar não vai resolver problema de hardware.`}
+            {!['ok', 'warning'].includes(scanData.disk_health.status) && `❔ ${scanData.disk_health.message || 'Saúde do disco desconhecida.'}`}
           </div>
         )}
 
@@ -300,6 +309,7 @@ function App() {
                     'pasta_desktop': 'Sua Área de Trabalho',
                     'pasta_pictures': 'Sua Pasta de Imagens',
                     'pasta_videos': 'Sua Pasta de Vídeos',
+                    'pasta_music': 'Sua Pasta de Músicas',
                     'pasta_downloads': 'Downloads'
                   };
                   return (

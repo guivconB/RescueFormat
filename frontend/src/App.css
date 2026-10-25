@@ -581,3 +581,6 @@ button {
   margin-top: 12px;
 }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Saúde do disco sem confirmação (Fase 2) */
+.health-indicator.unknown { border: 1px solid var(--text-muted); color: var(--text-secondary); background: var(--glass-bg); }

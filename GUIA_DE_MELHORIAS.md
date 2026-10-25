@@ -50,7 +50,9 @@ As melhorias estão em ordem de prioridade. Cada item diz **o problema**, **onde
 
 ---
 
-## Fase 2 — Bugs que fazem funções não funcionarem
+## Fase 2 — Bugs que fazem funções não funcionarem ✅ implementada
+
+> Implementada: Wi-Fi via `netsh wlan export` (XML), saúde do disco via `Get-PhysicalDisk` com estado "desconhecido", backup por `gem_id`, gems por caminho exato (com OneDrive e sem pastas aninhadas), `chcp 65001` nos `.bat`. O item 2.6 foi resolvido junto com a Fase 1. Testes em `backend/tests/test_phase2.py`.
 
 ### 2.1 Extrator de Wi-Fi retorna lista vazia em Windows em português ✅ confirmado neste PC
 **Onde:** `scanner.py:36-46`.
