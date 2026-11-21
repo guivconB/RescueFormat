@@ -1,17 +1,25 @@
 # RescueFormat 🛡️
 
-RescueFormat é o seu assistente inteligente definitivo para mapear, organizar e salvar o seu PC antes de uma formatação. Ele possui um motor de varredura ultrarrápido feito em Python que vasculha suas pastas ocultas, lê o Registro do Windows e te mostra exatamente o que é Lixo, o que é Ouro e todos os programas que você precisará reinstalar, sob uma interface **SaaS Premium**.
+RescueFormat mapeia e salva o seu PC antes de uma formatação e guia a restauração depois. Um motor de varredura em Python vasculha suas pastas (inclusive as ocultas), lê o Registro do Windows e mostra o que é lixo, o que vale guardar e quais programas você vai precisar reinstalar. Tudo roda localmente, numa interface web aberta só no seu computador.
+
+> Funciona apenas no **Windows 10/11**.
 
 ### 🌟 Features Avançadas
 - **Monitor de Saúde de Disco (S.M.A.R.T):** Avisa se o seu HD está morrendo fisicamente antes de você tentar formatar em vão.
 - **Extrator de Wi-Fi:** Captura e revela todas as senhas de Wi-Fi que seu PC já conectou.
 - **Auto-Backup de Drivers:** Exporta todos os drivers nativos da sua placa-mãe via DISM.
-- **Geração de Scripts:** Cria automações `.bat` para reinstalar programas (via Winget) e fazer backup das pastas em um clique.
+- **Backup e restauração em um clique:** Gera scripts que copiam as pastas escolhidas (robocopy), exportam drivers e, no PC formatado, devolvem tudo ao lugar e reinstalam os programas via `winget`.
+- **Cofre criptografado:** Senhas de Wi-Fi e a chave do Windows ficam em `Segredos.enc`, protegidas por uma senha sua.
+
+## 📋 Requisitos
+
+- Windows 10 ou 11
+- Python 3.10+ e Node.js 20.19+ (só no PC de origem; a restauração não precisa deles)
 
 ## 🚀 Como Iniciar o Projeto (Método Rápido)
 
 Para não precisar abrir múltiplos terminais, o projeto conta com um script inicializador:
-Basta dar **duplo-clique** no arquivo `Iniciar_RescueFormat.bat` localizado na raiz do projeto. Ele abrirá o Motor Python e a Interface React automaticamente.
+Basta dar **duplo-clique** no arquivo `Iniciar_RescueFormat.bat` localizado na raiz do projeto. Ele instala as dependências que faltarem, abre o Motor Python e a Interface React e abre o navegador.
 
 *(Se preferir fazer manualmente, rode `python -m uvicorn main:app --host 127.0.0.1 --port 8000` na pasta `backend` (instale antes com `pip install -r requirements.txt`) e `npm run dev` na pasta `frontend`).*
 
@@ -58,3 +66,18 @@ Se quiser o guia visual, abra este projeto, inicie o `Iniciar_RescueFormat.bat` 
 * Suas senhas antigas de Wi-Fi (após digitar a senha do backup).
 * Onde cada pasta deve ir no Windows novo, com tutoriais.
 * Os programas que precisam ser baixados à mão.
+
+---
+
+## 🔒 Segurança e privacidade
+
+- A API só responde a `localhost`, à própria interface e a quem tiver o token de acesso gerado na primeira execução (`.rescueformat_token`).
+- Nada do que é gerado (plano, scripts, cofre, cópias das pastas) entra no Git: tudo vai para `Arquivos_de_Backup_Gerados/` ou para o destino escolhido, e esses caminhos estão no `.gitignore`.
+
+## 🧪 Testes
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+pytest
+```
