@@ -21,12 +21,23 @@ Ferramenta local para Windows que mapeia o PC antes de formatar (pastas importan
 - Nunca usar caminho fixo de usuário: sempre `os.path.expanduser("~")` ou variáveis de ambiente.
 - Toda saída com dados pessoais vai para `Arquivos_de_Backup_Gerados/` (ou o destino escolhido na interface), que está no `.gitignore`. Nada gerado pode ir para o repositório.
 
+## Frontend
+
+- `src/App.jsx` só orquestra as telas. Chamadas à API ficam em `src/services/api.js`; nomes amigáveis, tutoriais e formatação em `src/lib/format.js`.
+- Componentes em `src/components/`: `ScanDashboard` (colunas + `ScanSkeleton`), `ExportPanel`, `RecoveryView`, `PathLine` (caminho + botão copiar) e `Toast`.
+- Avisos ao usuário usam `useToast()`; não usar `alert()`. Ícones vêm do `lucide-react`; não usar emojis na interface.
+- A interface não menciona "IA": o projeto não usa inteligência artificial.
+
+## CI
+
+`.github/workflows/ci.yml`: `pytest` no Windows (o backend usa APIs do Windows) e `oxlint` + build do frontend. Dependências Python fixadas em `backend/requirements*.txt`.
+
 ## Roadmap
 
-`GUIA_DE_MELHORIAS.md` é a fonte de verdade: as Fases 1 a 3 estão feitas; faltam a Fase 4 (experiência de uso) e parte da Fase 5 (qualidade). Pendências de frontend:
+`GUIA_DE_MELHORIAS.md` é a fonte de verdade: as Fases 1 a 3 e o item 4.5 estão feitos. Pendências:
 
-- `frontend/src/App.jsx` tem ~590 linhas: dividir em componentes (`Header`, `HealthIndicator`, colunas do painel, `RecoveryView`, `ExportPanel`) e centralizar as chamadas da API em `src/services/api.js`.
-- Trocar emojis por ícones `lucide-react` (já instalado) e `alert()` por toasts.
-- Caminhos das pastas só aparecem no hover: oferecer "copiar caminho" acessível por toque e teclado.
-- Skeletons em vez de trocar a tela inteira durante a varredura; estado de carregamento no botão de gerar scripts.
-- Remover CSS morto de `App.css` (seletores antigos como `.btn-web` e `.btn-youtube`).
+- **4.1:** guia HTML offline para o PC recém-formatado (sem precisar de Python nem Node).
+- **4.3:** a varredura não mostra progresso e o JSON fica gigante.
+- **4.4:** a seção "Lixo" é só informativa (não limpa nada).
+- Busca/filtro nas listas longas (programas, lixo).
+- Distribuição: executável único (PyInstaller com o front compilado) publicado no GitHub Releases.

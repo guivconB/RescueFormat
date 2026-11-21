@@ -281,7 +281,8 @@ button {
   transition: all var(--transition-smooth);
 }
 
-.file-list li:hover .path-tooltip {
+.file-list li:hover .path-tooltip,
+.file-list li:focus-within .path-tooltip {
   max-height: 40px;
   opacity: 1;
   margin-top: 8px;
@@ -392,26 +393,10 @@ button {
 @keyframes fadeDown { from { opacity: 0; transform: translateY(-24px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes slideInRight { from { opacity: 0; transform: translateX(32px); } to { opacity: 1; transform: translateX(0); } }
 
-.path { 
-  display: none; /* Old class, no longer used directly but kept for safety */
-}
-
 .badge { 
   display: inline-block;
   background: var(--accent-red-bg);
   color: var(--accent-red); 
-  font-weight: 600; 
-  font-size: 0.75rem; 
-  margin-top: 8px;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  align-self: flex-start;
-}
-
-.size { 
-  display: inline-block;
-  background: var(--accent-blue-bg);
-  color: var(--accent-blue); 
   font-weight: 600; 
   font-size: 0.75rem; 
   margin-top: 8px;
@@ -470,91 +455,6 @@ button {
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fadeInDown { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; transform: translateY(0); } }
 
-/* Cards do Modo Recovery */
-.card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-  gap: 24px;
-}
-
-.card {
-  background: var(--bg-surface);
-  padding: 32px;
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  transition: transform var(--transition-fast);
-}
-
-.card:hover {
-  transform: translateY(-4px);
-  box-shadow: var(--shadow-lg);
-}
-
-.card h3 { 
-  margin: 0 0 16px 0; 
-  color: var(--accent-green); 
-  font-size: 1.5rem;
-}
-
-.card p {
-  color: var(--text-secondary);
-  margin: 0 0 24px 0;
-  line-height: 1.6;
-}
-
-.card code { 
-  background: rgba(0, 0, 0, 0.4); 
-  padding: 6px 12px; 
-  border-radius: var(--radius-sm); 
-  font-family: ui-monospace, monospace; 
-  color: #fbbf24;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  word-break: break-all;
-  display: inline-block;
-  margin-top: 8px;
-}
-
-.actions {
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.actions a {
-  padding: 12px 24px;
-  text-decoration: none;
-  border-radius: var(--radius-md);
-  font-weight: 600;
-  font-size: 0.875rem;
-  transition: all var(--transition-fast);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  text-align: center;
-}
-
-.btn-web { 
-  background: white; 
-  color: black; 
-}
-.btn-web:hover {
-  background: #f1f5f9;
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(255,255,255,0.1);
-}
-
-.btn-youtube { 
-  background: #ef4444; 
-  color: white; 
-}
-.btn-youtube:hover {
-  background: #dc2626;
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.3);
-}
-
 /* === SENHA DO BACKUP (Fase 1 - segurança) === */
 .secure-box {
   max-width: 640px;
@@ -603,3 +503,49 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .auto-restore-box p { color: var(--text-secondary); }
 .inline-code { display: inline !important; padding: 2px 6px !important; font-size: 0.85em !important; word-break: break-all; }
 a.badge { text-decoration: none; color: var(--accent-blue); background: var(--accent-blue-glow); }
+
+/* === Copiar caminho (funciona por toque e teclado, não só no hover) === */
+.path-row { display: flex; align-items: center; gap: 8px; width: 100%; }
+.path-row .path-tooltip { flex: 1; min-width: 0; }
+.copy-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 32px; padding: 4px 10px; margin-top: 8px;
+  border-radius: var(--radius-pill); border: 1px solid var(--glass-border);
+  background: var(--glass-bg); color: var(--text-secondary);
+  font: inherit; font-size: 0.75rem; cursor: pointer;
+}
+.copy-btn:hover { color: var(--text-primary); }
+.copy-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+
+/* === Toasts (substituem os alert()) === */
+.toast-region {
+  position: fixed; right: 24px; bottom: 24px; z-index: 1000;
+  display: flex; flex-direction: column; gap: 12px; max-width: min(420px, calc(100vw - 48px));
+}
+.toast {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 14px 16px; border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.95); border: 1px solid var(--glass-border);
+  color: var(--text-primary); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  animation: slideInRight 0.25s ease-out;
+}
+.toast.error { border-color: rgba(248, 113, 113, 0.5); }
+.toast.success { border-color: rgba(52, 211, 153, 0.5); }
+.toast p { margin: 0; flex: 1; font-size: 0.95rem; }
+.toast button { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0; }
+
+/* === Varredura: skeleton no lugar da tela de espera === */
+.scan-status { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--text-secondary); margin: 0 0 24px; }
+.scan-status .spinner { margin-bottom: 0; }
+.skeleton-line {
+  height: 14px; border-radius: 7px; margin: 14px 0;
+  background: linear-gradient(90deg, rgba(255,255,255,0.04), rgba(255,255,255,0.10), rgba(255,255,255,0.04));
+  background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite;
+}
+.skeleton-line.short { width: 60%; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.icon-inline { vertical-align: -3px; margin-right: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner, .skeleton-line, .toast { animation: none; }
+}
