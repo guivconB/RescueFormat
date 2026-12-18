@@ -12,6 +12,7 @@ import { loadSavedPlan } from './services/api';
 function App() {
   const notify = useToast();
   const [mode, setMode] = useState('home');
+  const [recoveryOrigin, setRecoveryOrigin] = useState('home');
   const [scanData, setScanData] = useState(null);
 
   const openSavedPlan = async () => {
@@ -19,6 +20,7 @@ function App() {
       const payload = await loadSavedPlan();
       if (payload.status === 'success' && payload.data) {
         setScanData(payload.data);
+        setRecoveryOrigin('home');
         setMode('recovery');
       } else {
         notify('Nenhum "Format_Master_Plan.json" encontrado. Faça a varredura primeiro!', 'info');
@@ -36,7 +38,8 @@ function App() {
       <RecoveryView
         scanData={scanData}
         onUnlocked={(secrets) => setScanData((prev) => ({ ...prev, ...secrets, has_secrets: false }))}
-        onBack={() => setMode('format')}
+        onHome={() => setMode('home')}
+        onBackToFormat={recoveryOrigin === 'format' ? () => setMode('format') : null}
       />
     );
   }
@@ -48,7 +51,10 @@ function App() {
       <FormatView
         scanData={scanData}
         onScanData={setScanData}
-        onRecovery={() => setMode('recovery')}
+        onRecovery={() => {
+          setRecoveryOrigin('format');
+          setMode('recovery');
+        }}
         onCleanup={() => setMode('cleanup')}
         onHome={() => setMode('home')}
       />

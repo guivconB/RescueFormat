@@ -110,3 +110,37 @@ def test_bat_wrappers_switch_to_utf8():
         raw = open(os.path.join(main.SCRIPTS_DIR, name), "rb").read()
         # sem BOM (quebraria o @echo off)
         assert raw.replace(b"\r\n", b"\n").startswith(b"@echo off\nchcp 65001 >nul\n")
+
+
+# --- 4.3a Categorias enxutas e junctions ignoradas ----------------------------
+
+def test_walk_files_summarizes_categories_without_file_lists(tmp_path):
+    (tmp_path / "doc.pdf").write_bytes(b"a" * 120)
+    (tmp_path / "notas.txt").write_bytes(b"b" * 80)
+    (tmp_path / "app.py").write_bytes(b"c" * 50)
+
+    res = scanner.walk_files(str(tmp_path), max_depth=3)
+    assert res["files_by_category"]["documents"] == {"count": 2, "size": 200}
+    assert res["files_by_category"]["code"] == {"count": 1, "size": 50}
+    assert res["files_by_category"]["media"] == {"count": 0, "size": 0}
+
+
+def test_scanner_does_not_follow_junctions(tmp_path):
+    import subprocess
+    import pytest
+
+    outside = tmp_path / "fora"
+    outside.mkdir()
+    (outside / "segredo.pdf").write_bytes(b"x" * 1000)
+
+    inside = tmp_path / "perfil"
+    inside.mkdir()
+    (inside / "local.pdf").write_bytes(b"y" * 250)
+
+    r = subprocess.run(["cmd", "/c", "mklink", "/J", str(inside / "atalho"), str(outside)], capture_output=True)
+    if r.returncode != 0:
+        pytest.skip("não foi possível criar junction neste ambiente")
+
+    assert scanner.folder_size(str(inside)) == 250
+    walked = scanner.walk_files(str(inside), max_depth=4)
+    assert walked["files_by_category"]["documents"] == {"count": 1, "size": 250}

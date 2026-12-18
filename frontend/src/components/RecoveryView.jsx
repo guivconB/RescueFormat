@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { BookOpen, Box, CheckCircle, IdCard, KeyRound, Lock, MapPin, RotateCcw, Shield, Wifi, Zap } from 'lucide-react';
+import { ArrowLeft, BookOpen, Box, CheckCircle, IdCard, KeyRound, Lock, MapPin, RotateCcw, Shield, Wifi, Zap } from 'lucide-react';
 import { DEFAULT_TUTORIAL, friendlyName, licenseText, RESTORE_TUTORIALS, restoreTarget } from '../lib/format';
 import { unlockSecrets } from '../services/api';
 
 const NO_KEY = 'Não encontrada ou não autorizada';
 
 // === MODO RECUPERAÇÃO (SOBREVIVÊNCIA) ===
-export function RecoveryView({ scanData, onUnlocked, onBack }) {
+export function RecoveryView({ scanData, onUnlocked, onHome, onBackToFormat }) {
   const [unlockPassword, setUnlockPassword] = useState('');
   const [unlockError, setUnlockError] = useState('');
   const [isUnlocking, setIsUnlocking] = useState(false);
@@ -29,6 +29,11 @@ export function RecoveryView({ scanData, onUnlocked, onBack }) {
 
   return (
     <div className="container">
+      {onHome && (
+        <button type="button" className="back-link" onClick={onHome}>
+          <ArrowLeft size={18} aria-hidden="true" /> Início
+        </button>
+      )}
       <header className="header recovery">
         <h1><Shield size={48} aria-hidden="true" /> Modo Sobrevivência</h1>
         <p>O Windows está formatado e novo! Recupere seus dados agora.</p>
@@ -95,11 +100,13 @@ export function RecoveryView({ scanData, onUnlocked, onBack }) {
           )}
         </div>
 
-        <div className="top-actions">
-          <button onClick={onBack} className="btn-secondary">
-            <RotateCcw size={20} aria-hidden="true" /> Voltar ao Mapeamento
-          </button>
-        </div>
+        {onBackToFormat && (
+          <div className="top-actions">
+            <button type="button" onClick={onBackToFormat} className="btn-secondary">
+              <RotateCcw size={20} aria-hidden="true" /> Voltar ao Mapeamento
+            </button>
+          </div>
+        )}
       </header>
 
       <div className="dashboard" style={{ gridTemplateColumns: '1fr' }}>

@@ -206,10 +206,10 @@ E questionar: `android_sdk` tem vários GB e pode ser baixado de novo — talvez
 ### 4.2 Deixar o usuário escolher o que entra no backup
 Hoje a tela diz "o robô fará backup destas pastas" sem opção. Adicionar checkbox em cada gem e cada programa, tamanho de cada pasta e total selecionado. Enviar ao `/api/export` só os IDs escolhidos.
 
-### 4.3 Varredura lenta, sem progresso e com JSON gigante
-**Onde:** `scanner.py:103-108, 174-177`.
+### 4.3 Varredura lenta, sem progresso e com JSON gigante (parcialmente implementada: JSON enxuto ✅)
+**Onde:** `scanner.py`.
 
-**Problema:** `files_by_category` guarda **todos** os arquivos encontrados (centenas de milhares de entradas), mas a interface não usa isso. Esse JSON trafega para o navegador e vai para o `Format_Master_Plan.json`. A rota também trava até terminar, sem feedback.
+**Status:** `files_by_category` já guarda apenas `{count, size}` por categoria (sem listar centenas de milhares de caminhos). Falta apenas o progresso em tempo real durante a varredura.
 
 **Como implementar:**
 - Guardar só contagem e tamanho total por categoria.

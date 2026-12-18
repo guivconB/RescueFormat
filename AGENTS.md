@@ -39,6 +39,6 @@ Ferramenta local para Windows com três modos: **Só limpar o PC** (libera espa�
 `GUIA_DE_MELHORIAS.md` é a fonte de verdade: as Fases 1 a 3 e os itens 4.4 e 4.5 estão feitos. O Modo Limpeza está descrito em `GUIA_MODO_LIMPEZA.md`. Pendências:
 
 - **4.1:** guia HTML offline para o PC recém-formatado (sem precisar de Python nem Node).
-- **4.3:** a varredura não mostra progresso e o JSON fica gigante.
+- **4.3:** a varredura ainda não mostra progresso em tempo real (`files_by_category` já guarda só contagem e tamanho).
 - Busca/filtro nas listas longas do modo de formatação (programas, lixo). O Modo Limpeza já tem.
 - Distribuição: executável único (PyInstaller com o front compilado) publicado no GitHub Releases.

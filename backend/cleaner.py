@@ -20,10 +20,15 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from drives import list_drives
-from scanner import _powershell_json, _run, check_disk_health, get_known_folders
+from scanner import check_disk_health, get_known_folders
+from winutil import (
+    FILE_ATTRIBUTE_REPARSE_POINT,
+    is_reparse_dir as _is_reparse_dir,
+    powershell_json as _powershell_json,
+    run_cmd as _run,
+)
 
 GB = 1024**3
-FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
 # --- Catálogo -----------------------------------------------------------------
 # risk:   "safe"   = recriado sozinho pelo programa (pode apagar sem medo)
@@ -97,15 +102,6 @@ def expand_paths(templates: list[str]) -> list[str]:
                 seen.add(key)
                 found.append(path)
     return found
-
-
-def _is_reparse_dir(entry: os.DirEntry) -> bool:
-    """Symlink, junction ou outro ponto de nova análise: não entrar (pode apontar para fora)."""
-    try:
-        st = entry.stat(follow_symlinks=False)
-    except OSError:
-        return True
-    return bool(getattr(st, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 def dir_size(path: str) -> tuple[int, int]:

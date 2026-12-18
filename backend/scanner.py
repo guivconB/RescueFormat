@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from winutil import decode_output as _decode, is_reparse_dir, powershell_json as _powershell_json, run_cmd as _run
+
 # Diretórios que sabemos que são lixo (pastas pesadas que não precisam de backup)
 JUNK_DIRS = {"node_modules", ".cache", "Temp", "tmp", "$RECYCLE.BIN", "System Volume Information"}
 
@@ -56,27 +58,6 @@ WLAN_NS = {"w": "http://www.microsoft.com/networking/WLAN/profile/v1"}
 NO_WINDOWS_KEY = "Não encontrada ou não autorizada"
 WINGET_SOURCES = {"winget", "msstore"}
 WINDOWS_APP_ID = "55c92734-d682-4d71-983e-d6ec3f16059f"
-
-
-def _decode(raw: bytes) -> str:
-    """O winget escreve em UTF-8; outros comandos usam a página de código do console."""
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return raw.decode("oem", errors="replace")
-
-
-def _run(args, timeout=60):
-    """Roda um comando e devolve (código de saída, saída como texto)."""
-    result = subprocess.run(args, capture_output=True, timeout=timeout, check=False)
-    return result.returncode, _decode(result.stdout)
-
-
-def _powershell_json(command, timeout=60):
-    code, out = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", command], timeout)
-    if code != 0 or not out.strip():
-        raise ValueError("comando PowerShell falhou")
-    return json.loads(out)
 
 
 # --- Licença do Windows -------------------------------------------------------
@@ -368,7 +349,7 @@ def folder_size(path: str, exclude_names=COPY_EXCLUDE_DIRS) -> int:
                         if entry.is_symlink():
                             continue
                         if entry.is_dir(follow_symlinks=False):
-                            if entry.name not in exclude:
+                            if not is_reparse_dir(entry) and entry.name not in exclude:
                                 stack.append(entry.path)
                         elif entry.is_file(follow_symlinks=False):
                             total += entry.stat(follow_symlinks=False).st_size
@@ -423,10 +404,15 @@ CATEGORIES = {
 
 
 def walk_files(start_path, max_depth, downloads_dir=None):
-    """Varre o disco atrás de lixo, arquivos grandes e categorias de arquivos."""
+    """Varre o disco atrás de lixo, arquivos grandes e resumo (contagem/tamanho) por categoria."""
     downloads_key = os.path.normcase(os.path.abspath(downloads_dir)) if downloads_dir else None
-    results = {"junk": [], "large_files": [],
-               "files_by_category": {"documents": [], "media": [], "code": [], "archives": []}}
+    results = {
+        "junk": [],
+        "large_files": [],
+        "files_by_category": {
+            cat: {"count": 0, "size": 0} for cat in ("documents", "media", "code", "archives")
+        },
+    }
     # Usamos uma pilha (stack) em vez de recursão para melhor controle de profundidade e memória
     stack = [(start_path, 0)]
     while stack:
@@ -436,15 +422,17 @@ def walk_files(start_path, max_depth, downloads_dir=None):
         try:
             with os.scandir(current_path) as it:
                 for entry in it:
-                    # Ignorar atalhos de sistema para evitar loops infinitos
+                    # Ignorar symlinks e junctions para evitar loops e não sair do perfil
                     if entry.is_symlink():
                         continue
-                    if entry.is_dir():
+                    if entry.is_dir(follow_symlinks=False):
+                        if is_reparse_dir(entry):
+                            continue
                         if entry.name in JUNK_DIRS:
                             results["junk"].append({"path": entry.path, "type": "dir", "name": entry.name})
                             continue  # Não entra na pasta de lixo
                         stack.append((entry.path, depth + 1))
-                    elif entry.is_file():
+                    elif entry.is_file(follow_symlinks=False):
                         try:
                             size = entry.stat(follow_symlinks=False).st_size
                         except OSError:
@@ -459,7 +447,9 @@ def walk_files(start_path, max_depth, downloads_dir=None):
                         if ext in {".exe", ".msi"} and in_downloads:
                             results["junk"].append({"path": entry.path, "type": "file", "size": size, "name": entry.name})
                         if ext in CATEGORIES:
-                            results["files_by_category"][CATEGORIES[ext]].append({"path": entry.path, "size": size})
+                            bucket = results["files_by_category"][CATEGORIES[ext]]
+                            bucket["count"] += 1
+                            bucket["size"] += size
         except OSError:
             continue
 
