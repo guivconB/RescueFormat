@@ -3,7 +3,16 @@ import { AlertTriangle, HardDriveDownload, Lock, Save } from 'lucide-react';
 import { formatSize, MIN_PASSWORD_LENGTH } from '../lib/format';
 import { exportPlan } from '../services/api';
 
-export function ExportPanel({ drives, destination, onDestinationChange, selectedSize, neededSpace, excludedGems, excludedPackages }) {
+export function ExportPanel({
+  drives,
+  destination,
+  onDestinationChange,
+  selectedSize,
+  neededSpace,
+  excludedGems,
+  excludedPackages,
+  onExportSuccess,
+}) {
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [result, setResult] = useState(null);
@@ -20,14 +29,21 @@ export function ExportPanel({ drives, destination, onDestinationChange, selected
     ? `Espaço insuficiente: precisa de ${formatSize(neededSpace)} e há ${formatSize(selectedDrive.free)} livres. Desmarque pastas ou escolha outro destino.`
     : '';
 
+  const usageRatio = selectedDrive && selectedDrive.free > 0
+    ? Math.min(100, Math.round((neededSpace / selectedDrive.free) * 100))
+    : 0;
+  const barColor = spaceError
+    ? 'var(--accent-red)'
+    : usageRatio > 80
+      ? 'var(--accent-amber)'
+      : 'var(--accent-emerald)';
+
   const submit = async (e) => {
     e.preventDefault();
     if (passwordError || spaceError) return;
     setResult(null);
     setIsExporting(true);
     try {
-      // O backend usa os dados da última varredura; enviamos só a senha, o destino
-      // e o que o usuário desmarcou.
       const payload = await exportPlan({
         password: password || null,
         destination,
@@ -37,6 +53,7 @@ export function ExportPanel({ drives, destination, onDestinationChange, selected
       setResult({ ok: true, message: payload.message });
       setPassword('');
       setPasswordConfirm('');
+      if (onExportSuccess) onExportSuccess();
     } catch (err) {
       console.error(err);
       setResult({ ok: false, message: 'Erro ao exportar o plano: ' + err.message });
@@ -45,69 +62,110 @@ export function ExportPanel({ drives, destination, onDestinationChange, selected
   };
 
   return (
-    <form className="export-container" onSubmit={submit}>
-      <div className="asset-box secure-box">
-        <h3 style={{ color: 'var(--accent-amber)' }}><Lock size={20} className="icon-inline" aria-hidden="true" />Proteger senhas de Wi-Fi e chave do Windows</h3>
-        <p>
-          Elas serão salvas criptografadas no backup. Você vai precisar desta senha depois da formatação.
-          Deixe em branco para <strong>não salvar</strong> esses dados.
-        </p>
-        <div className="password-row">
-          <input
-            type="password"
-            className="password-input"
-            placeholder={`Senha (mín. ${MIN_PASSWORD_LENGTH} caracteres)`}
-            aria-label="Senha do backup"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-          />
-          <input
-            type="password"
-            className="password-input"
-            placeholder="Repita a senha"
-            aria-label="Repita a senha do backup"
-            value={passwordConfirm}
-            onChange={(e) => setPasswordConfirm(e.target.value)}
-            autoComplete="new-password"
-          />
+    <form id="export-panel" className="export-container" onSubmit={submit}>
+      <div className="export-grid">
+        <div className="asset-box secure-box">
+          <h3 style={{ color: 'var(--accent-amber)' }}>
+            <Lock size={20} className="icon-inline" aria-hidden="true" />
+            1. Proteger Wi-Fi e chave do Windows
+          </h3>
+          <p>
+            Senhas de Wi-Fi e chave de ativação vão criptografadas para <code className="inline-code">Segredos.enc</code>.
+            Deixe em branco se <strong>não quiser salvar</strong> esses dados.
+          </p>
+          <div className="password-row">
+            <input
+              type="password"
+              className="password-input"
+              placeholder={`Senha (mín. ${MIN_PASSWORD_LENGTH} caracteres)`}
+              aria-label="Senha do backup"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+            />
+            <input
+              type="password"
+              className="password-input"
+              placeholder="Repita a senha"
+              aria-label="Repita a senha do backup"
+              value={passwordConfirm}
+              onChange={(e) => setPasswordConfirm(e.target.value)}
+              autoComplete="new-password"
+            />
+          </div>
+          {passwordError && <p className="error-msg" role="alert">{passwordError}</p>}
         </div>
-        {passwordError && <p className="error-msg">{passwordError}</p>}
+
+        <div className="asset-box secure-box destination-box">
+          <h3 style={{ color: 'var(--accent-blue)' }}>
+            <HardDriveDownload size={20} className="icon-inline" aria-hidden="true" />
+            2. Onde gravar o backup
+          </h3>
+          <p>Escolha um pen drive ou HD externo. Os scripts e as cópias ficarão juntos nessa pasta.</p>
+          <select
+            className="password-input destination-select"
+            aria-label="Destino do backup"
+            value={destination}
+            onChange={(e) => onDestinationChange(e.target.value)}
+          >
+            {drives.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.id === 'project' ? `Pasta do projeto (${d.path})` : `${d.id} ${d.label}${d.removable ? ' (removível)' : ''}`}
+                {` — ${formatSize(d.free)} livres`}
+              </option>
+            ))}
+          </select>
+
+          <div className="space-meter">
+            <div className="space-meter-head">
+              <span>Necessário: <strong>{formatSize(neededSpace) || '0 KB'}</strong> ({formatSize(selectedSize) || '0 KB'} + drivers)</span>
+              {selectedDrive && <span>Disponível: <strong>{formatSize(selectedDrive.free)}</strong></span>}
+            </div>
+            {selectedDrive && (
+              <div
+                className="volume-bar"
+                style={{ '--bar': barColor }}
+                role="meter"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={usageRatio}
+                aria-label="Proporção do espaço livre ocupada pelo backup"
+              >
+                <span style={{ width: `${Math.max(2, usageRatio)}%` }} />
+              </div>
+            )}
+          </div>
+
+          {selectedDrive && selectedDrive.system_disk && (
+            <p className="warning-msg">
+              <AlertTriangle size={16} className="icon-inline" aria-hidden="true" />
+              Este local fica no disco do Windows e será apagado na formatação. Copie a pasta para um pen drive depois.
+            </p>
+          )}
+          {selectedDrive && !selectedDrive.removable && !selectedDrive.system_disk && (
+            <p className="warning-msg">
+              <AlertTriangle size={16} className="icon-inline" aria-hidden="true" />
+              Disco interno: confirme que ele não será formatado junto com o Windows.
+            </p>
+          )}
+          {spaceError && <p className="error-msg" role="alert">{spaceError}</p>}
+        </div>
       </div>
 
-      <div className="asset-box secure-box">
-        <h3 style={{ color: 'var(--accent-blue)' }}><HardDriveDownload size={20} className="icon-inline" aria-hidden="true" />Onde gravar o backup</h3>
-        <p>Escolha um pen drive ou HD externo. Os scripts e as cópias ficam juntos nessa pasta.</p>
-        <select
-          className="password-input destination-select"
-          aria-label="Destino do backup"
-          value={destination}
-          onChange={(e) => onDestinationChange(e.target.value)}
-        >
-          {drives.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.id === 'project' ? `Pasta do projeto (${d.path})` : `${d.id} ${d.label}${d.removable ? ' (removível)' : ''}`}
-              {` — ${formatSize(d.free)} livres`}
-            </option>
-          ))}
-        </select>
-        <p style={{ marginTop: 12, marginBottom: 0 }}>
-          Necessário: <strong>{formatSize(neededSpace)}</strong> ({formatSize(selectedSize)} de pastas + reserva para drivers)
-        </p>
-        {selectedDrive && selectedDrive.system_disk && (
-          <p className="warning-msg"><AlertTriangle size={16} className="icon-inline" aria-hidden="true" />Este local fica no disco do Windows e será apagado na formatação. Copie a pasta para um pen drive depois.</p>
-        )}
-        {selectedDrive && !selectedDrive.removable && !selectedDrive.system_disk && (
-          <p className="warning-msg"><AlertTriangle size={16} className="icon-inline" aria-hidden="true" />Disco interno: confirme que ele não é o disco que você vai formatar.</p>
-        )}
-        {spaceError && <p className="error-msg">{spaceError}</p>}
-      </div>
-
-      <button type="submit" className="btn-success" disabled={Boolean(passwordError || spaceError) || isExporting} aria-busy={isExporting}>
-        <Save size={24} aria-hidden="true" /> {isExporting ? 'Gerando backup (o winget leva alguns segundos)...' : 'Gerar Scripts de Backup e Restauração'}
+      <button
+        type="submit"
+        className="btn-success"
+        disabled={Boolean(passwordError || spaceError) || isExporting}
+        aria-busy={isExporting}
+      >
+        <Save size={22} aria-hidden="true" />
+        {isExporting ? 'Gerando pacote (o winget leva alguns segundos)...' : 'Gerar Scripts de Backup e Restauração'}
       </button>
+
       {result && (
-        <p className={result.ok ? 'success-msg' : 'error-msg'} role={result.ok ? 'status' : 'alert'}>{result.message}</p>
+        <p className={result.ok ? 'success-msg' : 'error-msg'} role={result.ok ? 'status' : 'alert'}>
+          {result.message}
+        </p>
       )}
     </form>
   );

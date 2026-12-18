@@ -6,6 +6,7 @@ import { FormatView } from './components/FormatView';
 import { HomeView } from './components/HomeView';
 import { RecoveryView } from './components/RecoveryView';
 import { useToast } from './components/Toast';
+import { TopBar } from './components/TopBar';
 import { loadSavedPlan } from './services/api';
 
 // Só orquestra as telas: início, limpeza, preparar formatação e restauração.
@@ -31,37 +32,41 @@ function App() {
     }
   };
 
-  const select = (next) => (next === 'recovery' ? openSavedPlan() : setMode(next));
+  const select = (next) => {
+    if (next === 'recovery') {
+      openSavedPlan();
+      return;
+    }
+    setMode(next);
+  };
 
-  if (mode === 'recovery' && scanData) {
-    return (
-      <RecoveryView
-        scanData={scanData}
-        onUnlocked={(secrets) => setScanData((prev) => ({ ...prev, ...secrets, has_secrets: false }))}
-        onHome={() => setMode('home')}
-        onBackToFormat={recoveryOrigin === 'format' ? () => setMode('format') : null}
-      />
-    );
-  }
+  return (
+    <div className="app-shell">
+      <TopBar mode={mode} onSelect={select} hasScanData={Boolean(scanData)} />
 
-  if (mode === 'cleanup') return <CleanupView onHome={() => setMode('home')} />;
-
-  if (mode === 'format') {
-    return (
-      <FormatView
-        scanData={scanData}
-        onScanData={setScanData}
-        onRecovery={() => {
-          setRecoveryOrigin('format');
-          setMode('recovery');
-        }}
-        onCleanup={() => setMode('cleanup')}
-        onHome={() => setMode('home')}
-      />
-    );
-  }
-
-  return <HomeView onSelect={select} />;
+      {mode === 'recovery' && scanData ? (
+        <RecoveryView
+          scanData={scanData}
+          onUnlocked={(secrets) => setScanData((prev) => ({ ...prev, ...secrets, has_secrets: false }))}
+          onBackToFormat={recoveryOrigin === 'format' ? () => setMode('format') : null}
+        />
+      ) : mode === 'cleanup' ? (
+        <CleanupView />
+      ) : mode === 'format' ? (
+        <FormatView
+          scanData={scanData}
+          onScanData={setScanData}
+          onRecovery={() => {
+            setRecoveryOrigin('format');
+            setMode('recovery');
+          }}
+          onCleanup={() => setMode('cleanup')}
+        />
+      ) : (
+        <HomeView onSelect={select} />
+      )}
+    </div>
+  );
 }
 
 export default App;

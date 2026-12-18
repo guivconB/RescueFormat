@@ -221,7 +221,7 @@ Hoje a tela diz "o robô fará backup destas pastas" sem opção. Adicionar chec
 
 Mostrar tamanho total recuperável e, opcionalmente, um botão para limpar (com confirmação e enviando para a Lixeira via `send2trash`, nunca apagando direto). Corrigir também `"Downloads" in current_path` (`scanner.py:171`), que diferencia maiúsculas e pega qualquer caminho com "Downloads" no meio.
 
-### 4.5 Detalhes do frontend ✅ quase toda implementada (falta busca/filtro nas listas)
+### 4.5 Detalhes do frontend ✅ implementada
 - Remover a URL fixa `http://localhost:8000`: usar `server.proxy` no `vite.config.js` e chamar `/api/...`.
 - Remover `axios` do `package.json` (não é usado).
 - Quebrar `App.jsx` em componentes (`ScanView`, `RecoveryView`, `GemList`, `HealthBadge`) e mover os dicionários `friendlyNames`/`tutorials` para um arquivo `gems.js` — hoje são recriados a cada render e ficam dessincronizados (`pasta_music` falta nos dois, `android_sdk` falta nos tutoriais).

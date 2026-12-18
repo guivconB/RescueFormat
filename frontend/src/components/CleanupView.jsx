@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Gauge, Sparkles, Trash2 } from 'lucide-react';
+import { Gauge, Sparkles, Trash2 } from 'lucide-react';
 import { isRunnable } from '../lib/cleanup';
 import { formatSize } from '../lib/format';
 import { previewCleanup, runCleanup, scanCleanup } from '../services/api';
@@ -48,7 +48,7 @@ function CleanupSkeleton() {
 }
 
 // Modo Limpeza: analisar (só leitura) → escolher → simular → confirmar → limpar → relatório.
-export function CleanupView({ onHome }) {
+export function CleanupView() {
   const notify = useToast();
   const [data, setData] = useState(null);
   const [selected, setSelected] = useState(new Set());
@@ -121,9 +121,6 @@ export function CleanupView({ onHome }) {
 
   return (
     <div className="container">
-      <button type="button" className="back-link" onClick={onHome}>
-        <ArrowLeft size={18} aria-hidden="true" /> Início
-      </button>
       <header className="header cleanup">
         <h1>Só limpar o PC <Sparkles size={52} aria-hidden="true" /></h1>
         <p>Veja o que ocupa espaço e o que deixa o Windows lento. Nada é apagado sem a sua confirmação.</p>

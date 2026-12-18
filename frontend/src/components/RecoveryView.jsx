@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { ArrowLeft, BookOpen, Box, CheckCircle, IdCard, KeyRound, Lock, MapPin, RotateCcw, Shield, Wifi, Zap } from 'lucide-react';
+import { BookOpen, Box, CheckCircle, IdCard, KeyRound, Lock, MapPin, RotateCcw, Search, Shield, Wifi, Zap } from 'lucide-react';
 import { DEFAULT_TUTORIAL, friendlyName, licenseText, RESTORE_TUTORIALS, restoreTarget } from '../lib/format';
 import { unlockSecrets } from '../services/api';
 
 const NO_KEY = 'Não encontrada ou não autorizada';
+const SEARCH_FROM = 6;
 
 // === MODO RECUPERAÇÃO (SOBREVIVÊNCIA) ===
-export function RecoveryView({ scanData, onUnlocked, onHome, onBackToFormat }) {
+export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
   const [unlockPassword, setUnlockPassword] = useState('');
   const [unlockError, setUnlockError] = useState('');
   const [isUnlocking, setIsUnlocking] = useState(false);
+  const [manualQuery, setManualQuery] = useState('');
 
   const unlock = async (e) => {
     e.preventDefault();
@@ -26,22 +28,23 @@ export function RecoveryView({ scanData, onUnlocked, onHome, onBackToFormat }) {
   };
 
   const license = licenseText(scanData.windows_license);
+  const manualApps = (scanData.apps && scanData.apps.manual) || [];
+  const mq = manualQuery.trim().toLowerCase();
+  const visibleManual = mq ? manualApps.filter((name) => name.toLowerCase().includes(mq)) : manualApps;
 
   return (
     <div className="container">
-      {onHome && (
-        <button type="button" className="back-link" onClick={onHome}>
-          <ArrowLeft size={18} aria-hidden="true" /> Início
-        </button>
-      )}
       <header className="header recovery">
-        <h1><Shield size={48} aria-hidden="true" /> Modo Sobrevivência</h1>
-        <p>O Windows está formatado e novo! Recupere seus dados agora.</p>
+        <h1><Shield size={40} aria-hidden="true" /> Modo Sobrevivência</h1>
+        <p>O Windows está formatado e limpo! Siga o plano abaixo para devolver tudo ao lugar.</p>
 
         {scanData.has_secrets && (
-          <form className="asset-box secure-box" onSubmit={unlock}>
-            <h3 style={{ color: 'var(--accent-amber)' }}><Lock size={20} className="icon-inline" aria-hidden="true" />Senhas protegidas</h3>
-            <p>As senhas de Wi-Fi e a chave do Windows foram salvas criptografadas. Digite a senha que você escolheu na exportação.</p>
+          <form className="asset-box secure-box" style={{ marginTop: 24 }} onSubmit={unlock}>
+            <h3 style={{ color: 'var(--accent-amber)' }}>
+              <Lock size={20} className="icon-inline" aria-hidden="true" />
+              Senhas protegidas
+            </h3>
+            <p>As senhas de Wi-Fi e a chave do Windows foram criptografadas. Digite a senha escolhida na exportação.</p>
             <div className="password-row">
               <input
                 type="password"
@@ -61,7 +64,10 @@ export function RecoveryView({ scanData, onUnlocked, onHome, onBackToFormat }) {
         )}
 
         <div className="asset-box auto-restore-box">
-          <h3 style={{ color: 'var(--accent-emerald)' }}><Zap size={20} className="icon-inline" aria-hidden="true" />Restauração automática</h3>
+          <h3 style={{ color: 'var(--accent-emerald)' }}>
+            <Zap size={20} className="icon-inline" aria-hidden="true" />
+            Restauração automática em um clique
+          </h3>
           <p>
             Na pasta do backup{scanData.backup_dir ? <> (<code className="inline-code">{scanData.backup_dir}</code>)</> : ''}, dê
             duplo-clique em <strong>Restaurar_Tudo.bat</strong>. Ele instala os drivers, reconecta as redes Wi-Fi
@@ -72,27 +78,36 @@ export function RecoveryView({ scanData, onUnlocked, onHome, onBackToFormat }) {
 
         <div className="recovery-assets">
           {license && (
-            <div className="asset-box" style={{ borderColor: 'var(--accent-amber)', maxWidth: 420 }}>
-              <h3 style={{ color: 'var(--accent-amber)' }}><IdCard size={20} className="icon-inline" aria-hidden="true" />Licença do Windows</h3>
-              <p style={{ color: 'var(--text-secondary)' }}>{license}</p>
+            <div className="asset-box" style={{ borderColor: 'rgba(251, 191, 36, 0.35)', maxWidth: 420 }}>
+              <h3 style={{ color: 'var(--accent-amber)' }}>
+                <IdCard size={20} className="icon-inline" aria-hidden="true" />
+                Licença do Windows
+              </h3>
+              <p className="recovery-block" style={{ margin: 0 }}>{license}</p>
             </div>
           )}
 
           {scanData.windows_key && scanData.windows_key !== NO_KEY && (
-            <div className="asset-box" style={{ borderColor: 'var(--accent-amber)' }}>
-              <h3 style={{ color: 'var(--accent-amber)' }}><KeyRound size={20} className="icon-inline" aria-hidden="true" />Chave do Windows</h3>
+            <div className="asset-box" style={{ borderColor: 'rgba(251, 191, 36, 0.35)' }}>
+              <h3 style={{ color: 'var(--accent-amber)' }}>
+                <KeyRound size={20} className="icon-inline" aria-hidden="true" />
+                Chave do Windows
+              </h3>
               <code>{scanData.windows_key}</code>
             </div>
           )}
 
           {scanData.wifi_passwords && scanData.wifi_passwords.length > 0 && (
-            <div className="asset-box" style={{ borderColor: 'var(--accent-blue)' }}>
-              <h3 style={{ color: 'var(--accent-blue)' }}><Wifi size={20} className="icon-inline" aria-hidden="true" />Senhas de Wi-Fi</h3>
+            <div className="asset-box" style={{ borderColor: 'rgba(96, 165, 250, 0.35)' }}>
+              <h3 style={{ color: 'var(--accent-blue)' }}>
+                <Wifi size={20} className="icon-inline" aria-hidden="true" />
+                Senhas de Wi-Fi
+              </h3>
               <ul className="wifi-list">
-                {scanData.wifi_passwords.map((w, i) => (
-                  <li key={i}>
+                {scanData.wifi_passwords.map((w) => (
+                  <li key={w.ssid}>
                     <strong>{w.ssid}</strong>
-                    <code style={{ padding: '4px 8px', fontSize: '0.9rem' }}>{w.password}</code>
+                    <code className="inline-code">{w.password}</code>
                   </li>
                 ))}
               </ul>
@@ -109,37 +124,45 @@ export function RecoveryView({ scanData, onUnlocked, onHome, onBackToFormat }) {
         )}
       </header>
 
-      <div className="dashboard" style={{ gridTemplateColumns: '1fr' }}>
-        <section className="section gems" style={{ height: 'auto', minHeight: '500px' }}>
-          <h2><CheckCircle color="var(--accent-emerald)" aria-hidden="true" /> Guia de Sobrevivência: Restaurando Gems</h2>
-          <p>O Restaurar_Tudo.bat faz isso sozinho. Se preferir fazer à mão, cada item está em <code className="inline-code">Pastas\&lt;nome&gt;</code> dentro do backup.</p>
+      <main className="format-main">
+        <section className="section gems" style={{ maxHeight: 'none' }}>
+          <div className="group-head">
+            <h2><CheckCircle size={22} color="var(--accent-emerald)" aria-hidden="true" /> Guia de Sobrevivência: Pastas Salvas</h2>
+            <span className="group-total" style={{ '--group-color': 'var(--accent-emerald)' }}>
+              {scanData.gems.length} {scanData.gems.length === 1 ? 'pasta' : 'pastas'}
+            </span>
+          </div>
+          <p>
+            O <code className="inline-code">Restaurar_Tudo.bat</code> copia tudo sozinho. Se preferir restaurar à mão, cada item está em{' '}
+            <code className="inline-code">Pastas\&lt;id&gt;</code> dentro do backup.
+          </p>
 
-          <div className="recovery-assets">
+          <div className="recovery-gem-grid">
             {scanData.gems.map((g, i) => {
               const name = friendlyName(g.gem_id);
               const query = encodeURIComponent(`como restaurar ${name} no Windows`);
               return (
-                <div key={g.gem_id || i} className="asset-box" style={{ flex: '1 1 350px', display: 'flex', flexDirection: 'column' }}>
-                  <h3 style={{ color: 'var(--accent-emerald)' }}>{name}</h3>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: 12 }}>
+                <div key={g.gem_id || i} className="asset-box recovery-gem-card">
+                  <h3>{name}</h3>
+                  <p className="recovery-meta">
                     Backup em <code className="inline-code">Pastas\{g.gem_id}</code>
                   </p>
 
-                  <div style={{ marginBottom: '16px', color: 'var(--text-secondary)' }}>
-                    <strong><BookOpen size={16} className="icon-inline" aria-hidden="true" />Tutorial Offline:</strong>
-                    <p style={{ marginTop: '4px', fontSize: '0.95rem' }}>{RESTORE_TUTORIALS[g.gem_id] || DEFAULT_TUTORIAL}</p>
+                  <div className="recovery-block">
+                    <strong><BookOpen size={15} className="icon-inline" aria-hidden="true" />Tutorial Offline:</strong>
+                    <p>{RESTORE_TUTORIALS[g.gem_id] || DEFAULT_TUTORIAL}</p>
                   </div>
 
-                  <div style={{ marginBottom: '24px' }}>
-                    <strong><MapPin size={16} className="icon-inline" aria-hidden="true" />Caminho Alvo no PC Novo:</strong> <br />
-                    <code style={{ marginTop: '8px', wordBreak: 'break-all' }}>{restoreTarget(g)}</code>
+                  <div className="recovery-block">
+                    <strong><MapPin size={15} className="icon-inline" aria-hidden="true" />Destino no PC Novo:</strong>
+                    <code>{restoreTarget(g)}</code>
                   </div>
 
-                  <div className="top-actions" style={{ marginTop: 'auto', display: 'flex', gap: '8px' }}>
-                    <a href={`https://www.google.com/search?q=${query}`} target="_blank" rel="noreferrer" className="btn-secondary" style={{ flex: 1, textDecoration: 'none', padding: '10px' }}>
+                  <div className="recovery-links">
+                    <a href={`https://www.google.com/search?q=${query}`} target="_blank" rel="noreferrer" className="btn-secondary">
                       Buscar no Google
                     </a>
-                    <a href={`https://www.youtube.com/results?search_query=${query}`} target="_blank" rel="noreferrer" className="btn-secondary" style={{ flex: 1, textDecoration: 'none', padding: '10px', color: '#f87171', borderColor: 'rgba(248, 113, 113, 0.2)' }}>
+                    <a href={`https://www.youtube.com/results?search_query=${query}`} target="_blank" rel="noreferrer" className="btn-secondary link-youtube">
                       Ver no YouTube
                     </a>
                   </div>
@@ -149,23 +172,52 @@ export function RecoveryView({ scanData, onUnlocked, onHome, onBackToFormat }) {
           </div>
         </section>
 
-        {scanData.apps && scanData.apps.manual && scanData.apps.manual.length > 0 && (
-          <section className="section apps" style={{ height: 'auto' }}>
-            <h2><Box color="var(--accent-amber)" aria-hidden="true" /> Baixe manualmente</h2>
-            <p>Estes programas não estão no winget. Procure o instalador no site de cada um.</p>
+        {manualApps.length > 0 && (
+          <section className="section apps" style={{ maxHeight: 540 }}>
+            <div className="group-head">
+              <h2><Box size={22} color="var(--accent-amber)" aria-hidden="true" /> Baixe manualmente</h2>
+              <span className="group-total" style={{ '--group-color': 'var(--accent-amber)' }}>
+                {manualApps.length} {manualApps.length === 1 ? 'programa' : 'programas'}
+              </span>
+            </div>
+            <p>Estes programas não estão no winget. Clique em Buscar para localizar o instalador oficial.</p>
+
+            {manualApps.length >= SEARCH_FROM && (
+              <div className="group-tools">
+                <label className="search-box" style={{ '--group-color': 'var(--accent-amber)' }}>
+                  <Search size={15} aria-hidden="true" />
+                  <input
+                    type="search"
+                    placeholder="Filtrar programas..."
+                    aria-label="Filtrar programas manuais"
+                    value={manualQuery}
+                    onChange={(e) => setManualQuery(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
+
             <ul className="file-list">
-              {scanData.apps.manual.map((name) => (
-                <li key={name}>
+              {visibleManual.map((name) => (
+                <li key={name} className="manual-app-row">
                   <strong className="friendly-title">{name}</strong>
-                  <a className="badge" href={`https://www.google.com/search?q=${encodeURIComponent(name + ' download')}`} target="_blank" rel="noreferrer">
-                    Buscar
+                  <a
+                    className="badge"
+                    href={`https://www.google.com/search?q=${encodeURIComponent(name + ' download oficial')}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Buscar instalador
                   </a>
                 </li>
               ))}
+              {visibleManual.length === 0 && (
+                <li className="list-heading">Nenhum programa encontrado para "{manualQuery}".</li>
+              )}
             </ul>
           </section>
         )}
-      </div>
+      </main>
     </div>
   );
 }

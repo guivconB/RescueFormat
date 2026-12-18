@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { AlertTriangle, ArrowLeft, HardDrive, HelpCircle, IdCard, Shield, Stethoscope } from 'lucide-react';
-import { licenseText } from '../lib/format';
+import { AlertTriangle, ArrowDown, Check, HardDrive, HelpCircle, IdCard, Shield, Stethoscope } from 'lucide-react';
+import { formatSize, licenseText } from '../lib/format';
 import { listDrives, scanSystem } from '../services/api';
 import { ExportPanel } from './ExportPanel';
 import { ScanDashboard, ScanSkeleton } from './ScanDashboard';
@@ -25,10 +25,50 @@ function HealthIndicator({ health }) {
   );
 }
 
+function FormatStepper({ hasScan, hasExported }) {
+  const steps = [
+    {
+      num: 1,
+      title: 'Mapear e selecionar',
+      desc: 'Revise pastas, programas do winget e limpe caches',
+      state: hasScan ? 'done' : 'active',
+    },
+    {
+      num: 2,
+      title: 'Gerar pacote no destino',
+      desc: 'Defina a senha do cofre e grave os scripts no pen drive',
+      state: hasExported ? 'done' : hasScan ? 'active' : 'pending',
+    },
+    {
+      num: 3,
+      title: 'Executar Realizar_Backup.bat',
+      desc: 'Rode o script gerado para copiar pastas e drivers',
+      state: hasExported ? 'active' : 'pending',
+    },
+  ];
+
+  return (
+    <ol className="stepper" aria-label="Etapas para preparar a formatação">
+      {steps.map(({ num, title, desc, state }) => (
+        <li key={num} className={`step-card ${state}`}>
+          <span className="step-num" aria-hidden="true">
+            {state === 'done' ? <Check size={16} /> : num}
+          </span>
+          <div className="step-text">
+            <strong>{title}</strong>
+            <span>{desc}</span>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 // === MODO MAPEAMENTO (PRÉ-FORMATAÇÃO) ===
-export function FormatView({ scanData, onScanData, onRecovery, onCleanup, onHome }) {
+export function FormatView({ scanData, onScanData, onRecovery, onCleanup }) {
   const notify = useToast();
   const [isScanning, setIsScanning] = useState(false);
+  const [hasExported, setHasExported] = useState(false);
   const [excludedGems, setExcludedGems] = useState([]);
   const [excludedPackages, setExcludedPackages] = useState([]);
   const [drives, setDrives] = useState([]);
@@ -53,6 +93,7 @@ export function FormatView({ scanData, onScanData, onRecovery, onCleanup, onHome
 
   const startScan = async () => {
     setIsScanning(true);
+    setHasExported(false);
     try {
       const payload = await scanSystem();
       if (!payload.data || !payload.data.junk) throw new Error('Retorno da API não possui os dados esperados.');
@@ -72,42 +113,63 @@ export function FormatView({ scanData, onScanData, onRecovery, onCleanup, onHome
     setList((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
   };
 
+  const toggleAllGems = (selectAll) => {
+    if (!scanData) return;
+    setExcludedGems(selectAll ? [] : scanData.gems.map((g) => g.gem_id));
+  };
+
+  const toggleAllPackages = (selectAll) => {
+    if (!scanData || !scanData.apps) return;
+    setExcludedPackages(selectAll ? [] : scanData.apps.auto.map((p) => p.id));
+  };
+
+  const scrollToExport = () => {
+    const el = document.getElementById('export-panel');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const selectedGems = scanData ? scanData.gems.filter((g) => !excludedGems.includes(g.gem_id)) : [];
   const selectedSize = selectedGems.reduce((sum, g) => sum + (g.size || 0), 0);
+  const neededSpace = selectedSize + driversReserve;
+  const autoCount = scanData && scanData.apps ? scanData.apps.auto.length - excludedPackages.length : 0;
+  const selectedDrive = drives.find((d) => d.id === destination);
+  const fitsInDrive = !selectedDrive || neededSpace <= selectedDrive.free;
   const license = scanData && licenseText(scanData.windows_license);
 
   return (
     <div className="container">
-      <button type="button" className="back-link" onClick={onHome}>
-        <ArrowLeft size={18} aria-hidden="true" /> Início
-      </button>
       <header className="header">
-        <h1>Preparar formatação <Shield size={56} style={{ color: 'var(--accent-blue)' }} aria-hidden="true" /></h1>
-        <p>Mapeie, salve e restaure seu PC com segurança antes e depois de formatar.</p>
+        <h1>Preparar formatação <Shield size={40} style={{ color: 'var(--accent-blue)' }} aria-hidden="true" /></h1>
+        <p>Mapeie pastas vitais, programas, Wi-Fi e licença antes de formatar o Windows.</p>
 
-        {scanData && scanData.disk_health && !isScanning && <HealthIndicator health={scanData.disk_health} />}
-
-        {license && !isScanning && (
-          <p className="license-line"><IdCard size={16} className="icon-inline" aria-hidden="true" />{license}</p>
+        {scanData && !isScanning && (
+          <div className="status-banner-stack">
+            {scanData.disk_health && <HealthIndicator health={scanData.disk_health} />}
+            {license && (
+              <p className="license-line"><IdCard size={16} className="icon-inline" aria-hidden="true" />{license}</p>
+            )}
+          </div>
         )}
 
         <div className="top-actions">
-          <button onClick={startScan} className="btn-primary" disabled={isScanning} aria-busy={isScanning}>
-            <HardDrive size={24} aria-hidden="true" /> {isScanning ? 'Mapeando...' : scanData ? 'Refazer Varredura' : 'Mapear Sistema Agora'}
+          <button type="button" onClick={startScan} className="btn-primary" disabled={isScanning} aria-busy={isScanning}>
+            <HardDrive size={22} aria-hidden="true" /> {isScanning ? 'Mapeando...' : scanData ? 'Refazer Varredura' : 'Mapear Sistema Agora'}
           </button>
 
           {scanData && !isScanning && (
-            <button onClick={onRecovery} className="btn-secondary">
-              <Shield size={24} aria-hidden="true" /> Entrar no Modo Pós-Formatação
+            <button type="button" onClick={onRecovery} className="btn-secondary">
+              <Shield size={20} aria-hidden="true" /> Pré-visualizar Guia Pós-Formatação
             </button>
           )}
         </div>
       </header>
 
+      <FormatStepper hasScan={Boolean(scanData)} hasExported={hasExported} />
+
       {isScanning && (
         <main>
           <p className="scan-status" role="status">
-            <HardDrive size={24} className="spinner" aria-hidden="true" />
+            <HardDrive size={22} className="spinner" aria-hidden="true" />
             Vasculhando o disco, o Registro do Windows e as pastas ocultas...
           </p>
           <ScanSkeleton />
@@ -115,24 +177,47 @@ export function FormatView({ scanData, onScanData, onRecovery, onCleanup, onHome
       )}
 
       {scanData && !isScanning && (
-        <main>
+        <main className="format-main">
           <ScanDashboard
             scanData={scanData}
             excludedGems={excludedGems}
             excludedPackages={excludedPackages}
             onToggleGem={toggle(setExcludedGems)}
             onTogglePackage={toggle(setExcludedPackages)}
+            onToggleAllGems={toggleAllGems}
+            onToggleAllPackages={toggleAllPackages}
             selectedSize={selectedSize}
             onOpenCleanup={onCleanup}
           />
+
+          <div className="run-bar">
+            <p>
+              Backup selecionado: <strong>{formatSize(selectedSize) || '0 KB'}</strong> ({selectedGems.length} {selectedGems.length === 1 ? 'pasta' : 'pastas'})
+              {' · '}
+              <strong>{autoCount}</strong> {autoCount === 1 ? 'programa' : 'programas'} via winget
+              {selectedDrive && (
+                <>
+                  {' · '}
+                  <span className={fitsInDrive ? 'status-ok' : 'status-error'}>
+                    {fitsInDrive ? `Cabe no destino (${formatSize(selectedDrive.free)} livres)` : 'Espaço insuficiente no destino'}
+                  </span>
+                </>
+              )}
+            </p>
+            <button type="button" className="btn-primary" onClick={scrollToExport}>
+              Configurar exportação <ArrowDown size={18} aria-hidden="true" />
+            </button>
+          </div>
+
           <ExportPanel
             drives={drives}
             destination={destination}
             onDestinationChange={setDestination}
             selectedSize={selectedSize}
-            neededSpace={selectedSize + driversReserve}
+            neededSpace={neededSpace}
             excludedGems={excludedGems}
             excludedPackages={excludedPackages}
+            onExportSuccess={() => setHasExported(true)}
           />
         </main>
       )}

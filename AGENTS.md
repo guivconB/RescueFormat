@@ -26,7 +26,7 @@ Ferramenta local para Windows com três modos: **Só limpar o PC** (libera espa�
 ## Frontend
 
 - `src/App.jsx` só orquestra as telas (`home`, `cleanup`, `format`, `recovery`). Chamadas à API ficam em `src/services/api.js`; nomes amigáveis, tutoriais e formatação em `src/lib/format.js` (backup) e `src/lib/cleanup.js` (limpeza). Estilos da tela inicial e da limpeza em `src/cleanup.css`.
-- Componentes em `src/components/`: `HomeView`, `FormatView` (pré-formatação), `ScanDashboard` (colunas + `ScanSkeleton`), `ExportPanel`, `RecoveryView`, `CleanupView` (+ `CleanupGroup`, `MoveGuides`, `AdminPanel`, `SystemHealthPanel`, `ConfirmDialog`, `CleanupReport`), `PathLine` (caminho + botão copiar) e `Toast`.
+- Componentes em `src/components/`: `TopBar` (navegação global), `HomeView`, `FormatView` (pré-formatação com stepper e barra de resumo), `ScanDashboard` (grid 2×2 com busca/filtro + `ScanSkeleton`), `ExportPanel`, `RecoveryView`, `CleanupView` (+ `CleanupGroup`, `MoveGuides`, `AdminPanel`, `SystemHealthPanel`, `ConfirmDialog`, `CleanupReport`), `PathLine` (caminho + botão copiar) e `Toast`.
 - Avisos ao usuário usam `useToast()`; não usar `alert()`. Ícones vêm do `lucide-react`; não usar emojis na interface.
 - A interface não menciona "IA": o projeto não usa inteligência artificial.
 
@@ -40,5 +40,4 @@ Ferramenta local para Windows com três modos: **Só limpar o PC** (libera espa�
 
 - **4.1:** guia HTML offline para o PC recém-formatado (sem precisar de Python nem Node).
 - **4.3:** a varredura ainda não mostra progresso em tempo real (`files_by_category` já guarda só contagem e tamanho).
-- Busca/filtro nas listas longas do modo de formatação (programas, lixo). O Modo Limpeza já tem.
 - Distribuição: executável único (PyInstaller com o front compilado) publicado no GitHub Releases.
