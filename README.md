@@ -1,6 +1,6 @@
 # RescueFormat 🛡️
 
-RescueFormat mapeia e salva o seu PC antes de uma formatação e guia a restauração depois. Um motor de varredura em Python vasculha suas pastas (inclusive as ocultas), lê o Registro do Windows e mostra o que é lixo, o que vale guardar e quais programas você vai precisar reinstalar. Tudo roda localmente, numa interface web aberta só no seu computador.
+RescueFormat ajuda a cuidar do PC em três situações: **só limpar** (liberar espaço sem formatar), **preparar a formatação** (mapear e salvar tudo) e **restaurar** depois. Ele mapeia e salva o seu PC antes de uma formatação e guia a restauração depois. Um motor de varredura em Python vasculha suas pastas (inclusive as ocultas), lê o Registro do Windows e mostra o que é lixo, o que vale guardar e quais programas você vai precisar reinstalar. Tudo roda localmente, numa interface web aberta só no seu computador.
 
 > Funciona apenas no **Windows 10/11**.
 
@@ -25,11 +25,25 @@ Basta dar **duplo-clique** no arquivo `Iniciar_RescueFormat.bat` localizado na r
 
 ---
 
+## 🧹 Modo "Só limpar o PC" (sem formatar)
+
+Na tela inicial, escolha **Só limpar o PC** e clique em **Analisar o PC**. A análise só lê o disco (leva cerca de um minuto) e mostra:
+- **Espaço de cada disco**, com alerta abaixo de 15% e crítico abaixo de 10% livre.
+- **Seguro (recriado sozinho):** Temp, caches de navegador, shaders da placa de vídeo, npm/Yarn/pip, Gradle. Vêm marcados.
+- **Revise antes:** imagens de emulador Android, `node_modules` de projetos parados há mais de 90 dias, instaladores em Downloads, Lixeira. Vêm desmarcados e vão para a Lixeira.
+- **Mover para outro disco:** pastas pessoais grandes e jogos do Steam no disco do Windows, com o passo a passo (o app não move nada sozinho).
+- **Limpeza de administrador:** ponto de restauração, Temp do Windows, Windows Update, DISM e verificação de arquivos do sistema, num script que pede confirmação do Windows.
+- **O que deixa o PC lento:** memória e arquivo de paginação, programas que iniciam com o Windows (inclusive entradas quebradas), serviços sempre ligados, Inicialização Rápida e os erros mais frequentes do log, cada um com explicação e tutorial.
+
+Marque o que quiser, clique em **Simular limpeza**, confira a lista e confirme. No final aparece quanto foi liberado em cada disco, e um relatório fica salvo em `Arquivos_de_Backup_Gerados/`. Arquivos em uso são pulados, e o navegador precisa estar fechado para limpar o cache dele.
+
+---
+
 ## 🧠 Como o Ciclo de Vida Funciona (Pré e Pós Formatação)
 
 ### 1. Modo Pré-Formatação (O Mapeamento)
-Ao abrir a interface no navegador (`http://localhost:5173`), clique em **"Mapear Meu Computador Agora"**. O painel exibirá:
-- 🔴 **Lixo Recomendado:** Caches e arquivos temporários.
+Ao abrir a interface no navegador (`http://localhost:5173`), escolha **Preparar formatação** e clique em **"Mapear Sistema Agora"**. O painel exibirá:
+- 🔴 **Lixo Recomendado:** Caches e arquivos temporários (o botão **Limpar antes do backup** abre o modo de limpeza).
 - 🟢 **Ouro Encontrado (Gems):** Pastas vitais de desenvolvimento (`.vscode`, `antigravity`, etc).
 - 🔵 **Arquivos Pesados:** Tudo acima de 100MB no seu PC.
 - 💻 **Programas Instalados:** Tudo o que consta no Registro do Windows.
@@ -61,7 +75,7 @@ Abra a pasta do backup e dê **duplo-clique em `Restaurar_Tudo.bat`**. Não prec
 3. Devolve cada pasta para o lugar certo no Windows novo, mesmo que seu nome de usuário mude;
 4. Reinstala os programas pelo winget.
 
-Se quiser o guia visual, abra este projeto, inicie o `Iniciar_RescueFormat.bat` e clique em **"Carregar Plano Salvo (Pós-Formatação)"**. O app procura o backup na pasta do projeto e em todos os pen drives/HDs e mostra:
+Se quiser o guia visual, abra este projeto, inicie o `Iniciar_RescueFormat.bat` e escolha **"Restaurar após formatar"**. O app procura o backup na pasta do projeto e em todos os pen drives/HDs e mostra:
 * A licença do Windows (e se ela se reativa sozinha) e a chave salva.
 * Suas senhas antigas de Wi-Fi (após digitar a senha do backup).
 * Onde cada pasta deve ir no Windows novo, com tutoriais.

@@ -6,6 +6,8 @@ from datetime import datetime
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+import cleaner
+import cleanup_actions
 import scanner
 import vault
 from drives import list_drives
@@ -28,6 +30,9 @@ app.add_middleware(LocalOnlyMiddleware, token=load_or_create_token())
 _last_scan: dict | None = None
 # Pasta do último backup aberto no Modo Pós-Formatação
 _loaded_dir: str | None = None
+# Resultado da última varredura do Modo Limpeza. A limpeza (fase seguinte) vai usar os
+# caminhos guardados aqui; o navegador só manda os IDs dos itens escolhidos.
+_last_cleanup: dict | None = None
 
 
 class ScanRequest(BaseModel):
@@ -43,6 +48,22 @@ class ExportRequest(BaseModel):
     destination: str = Field("project", max_length=16)
     excluded_gems: list[str] = Field(default_factory=list, max_length=500)
     excluded_packages: list[str] = Field(default_factory=list, max_length=5000)
+
+
+class CleanupPreviewRequest(BaseModel):
+    item_ids: list[str] = Field(..., min_length=1, max_length=500)
+
+
+class CleanupRunRequest(BaseModel):
+    preview_id: str = Field(..., min_length=1, max_length=64)
+
+
+class CleanupAdminRequest(BaseModel):
+    tasks: list[str] = Field(..., min_length=1, max_length=10)
+
+
+class CleanupOpenRequest(BaseModel):
+    item_id: str = Field(..., min_length=1, max_length=128)
 
 
 class UnlockRequest(BaseModel):
@@ -218,6 +239,72 @@ def unlock_secrets(req: UnlockRequest):
     except (OSError, ValueError, KeyError) as e:
         raise HTTPException(500, f"Arquivo de senhas corrompido: {e}")
     return {"status": "success", "data": data}
+
+
+@app.post("/api/cleanup/scan")
+def scan_cleanup():
+    """Modo Limpeza: mostra o que pode ser limpo ou movido. Só leitura, não apaga nada."""
+    global _last_cleanup
+    data = cleaner.cleanup_scan()
+    _last_cleanup = data
+    return {"status": "success", "data": data}
+
+
+def _require_cleanup_scan() -> dict:
+    if _last_cleanup is None:
+        raise HTTPException(409, "Nenhuma análise nesta sessão. Clique em 'Analisar o PC' e tente de novo.")
+    return _last_cleanup
+
+
+@app.post("/api/cleanup/preview")
+def preview_cleanup(req: CleanupPreviewRequest):
+    """Simulação: o que vai ser apagado e quanto libera. Não apaga nada."""
+    scan = _require_cleanup_scan()
+    try:
+        preview = cleanup_actions.make_preview(scan, req.item_ids)
+    except cleanup_actions.CleanupError as e:
+        raise HTTPException(400, str(e))
+    return {"status": "success", "data": preview}
+
+
+@app.post("/api/cleanup/run")
+def run_cleanup(req: CleanupRunRequest):
+    """Executa a simulação aprovada (uma vez só) e grava o relatório na pasta de saída."""
+    global _last_cleanup
+    _require_cleanup_scan()
+    try:
+        report = cleanup_actions.run_preview(req.preview_id, report_dir=DEFAULT_EXPORT_DIR)
+    except cleanup_actions.CleanupError as e:
+        raise HTTPException(400, str(e))
+    _last_cleanup = None  # os tamanhos mudaram: a próxima limpeza exige nova análise
+    return {"status": "success", "data": report}
+
+
+@app.post("/api/cleanup/admin")
+def admin_cleanup(req: CleanupAdminRequest):
+    """Grava as tarefas e abre o script fixo como administrador (o Windows pede confirmação)."""
+    try:
+        script = cleanup_actions.prepare_admin(req.tasks, os.path.join(DEFAULT_EXPORT_DIR, "Limpeza_Admin"))
+        cleanup_actions.launch_elevated(script)
+    except cleanup_actions.CleanupError as e:
+        raise HTTPException(400, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"Não foi possível preparar o script: {e}")
+    return {"status": "success", "message": "Confirme no aviso do Windows para começar a limpeza de administrador."}
+
+
+@app.post("/api/cleanup/open")
+def open_cleanup_item(req: CleanupOpenRequest):
+    """Abre no Explorador a pasta de um item da análise (para mover ou conferir à mão)."""
+    scan = _require_cleanup_scan()
+    item = next((i for i in scan["items"] if i["id"] == req.item_id), None)
+    if item is None or not item["paths"]:
+        raise HTTPException(400, "Item desconhecido. Faça a análise de novo.")
+    try:
+        cleanup_actions.open_in_explorer(item["paths"][0])
+    except cleanup_actions.CleanupError as e:
+        raise HTTPException(400, str(e))
+    return {"status": "success"}
 
 
 @app.get("/")

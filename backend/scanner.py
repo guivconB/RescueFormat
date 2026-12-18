@@ -422,8 +422,9 @@ CATEGORIES = {
 }
 
 
-def walk_files(start_path, max_depth):
+def walk_files(start_path, max_depth, downloads_dir=None):
     """Varre o disco atrás de lixo, arquivos grandes e categorias de arquivos."""
+    downloads_key = os.path.normcase(os.path.abspath(downloads_dir)) if downloads_dir else None
     results = {"junk": [], "large_files": [],
                "files_by_category": {"documents": [], "media": [], "code": [], "archives": []}}
     # Usamos uma pilha (stack) em vez de recursão para melhor controle de profundidade e memória
@@ -453,7 +454,9 @@ def walk_files(start_path, max_depth):
                             results["large_files"].append({"path": entry.path, "size": size})
                         # Identificar arquivos Lixo isolados (Ex: Instaladores velhos em Downloads)
                         ext = Path(entry.name).suffix.lower()
-                        if ext in {".exe", ".msi"} and "Downloads" in current_path:
+                        in_downloads = (os.path.normcase(os.path.abspath(current_path)) == downloads_key if downloads_key
+                                        else os.path.basename(current_path).lower() == "downloads")
+                        if ext in {".exe", ".msi"} and in_downloads:
                             results["junk"].append({"path": entry.path, "type": "file", "size": size, "name": entry.name})
                         if ext in CATEGORIES:
                             results["files_by_category"][CATEGORIES[ext]].append({"path": entry.path, "size": size})
@@ -472,8 +475,9 @@ def fast_scan(start_path, max_depth=6):
     As consultas lentas (winget, PowerShell, tamanhos) rodam em paralelo.
     """
     home = os.path.expanduser("~")
+    downloads = get_known_folders(home).get("pasta_downloads")
     with ThreadPoolExecutor(max_workers=7) as pool:
-        f_walk = pool.submit(walk_files, start_path, max_depth)
+        f_walk = pool.submit(walk_files, start_path, max_depth, downloads)
         f_gems = pool.submit(find_gems, home)
         f_registry = pool.submit(get_installed_apps)
         f_winget = pool.submit(get_winget_packages)

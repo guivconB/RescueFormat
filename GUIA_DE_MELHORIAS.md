@@ -216,7 +216,9 @@ Hoje a tela diz "o robô fará backup destas pastas" sem opção. Adicionar chec
 - Rodar o scan em segundo plano (`BackgroundTasks` ou thread) e expor `/api/scan/status` com progresso (pastas visitadas, item atual), ou usar Server-Sent Events.
 - Com o item 2.4, as gems não dependem mais da varredura recursiva; a varredura serve só para lixo e arquivos grandes.
 
-### 4.4 A seção "Lixo" não faz nada
+### 4.4 A seção "Lixo" não faz nada ✅ implementada
+**Feito:** virou o Modo Limpeza (`GUIA_MODO_LIMPEZA.md`), com simulação, confirmação e Lixeira para o que não é cache. A coluna "Para o Lixo" tem o botão "Limpar antes do backup", `node_modules` aparece como "revise antes de apagar" e a checagem de Downloads passou a usar a pasta real do Windows, sem diferenciar maiúsculas.
+
 Mostrar tamanho total recuperável e, opcionalmente, um botão para limpar (com confirmação e enviando para a Lixeira via `send2trash`, nunca apagando direto). Corrigir também `"Downloads" in current_path` (`scanner.py:171`), que diferencia maiúsculas e pega qualquer caminho com "Downloads" no meio.
 
 ### 4.5 Detalhes do frontend ✅ quase toda implementada (falta busca/filtro nas listas)

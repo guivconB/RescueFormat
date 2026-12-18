@@ -1,4 +1,4 @@
-import { Box, CheckCircle, DownloadCloud, Trash2 } from 'lucide-react';
+import { Box, CheckCircle, DownloadCloud, Sparkles, Trash2 } from 'lucide-react';
 import { formatSize, friendlyName } from '../lib/format';
 import { PathLine } from './PathLine';
 
@@ -25,21 +25,30 @@ export function ScanSkeleton() {
   );
 }
 
-export function ScanDashboard({ scanData, excludedGems, excludedPackages, onToggleGem, onTogglePackage, selectedSize }) {
+export function ScanDashboard({ scanData, excludedGems, excludedPackages, onToggleGem, onTogglePackage, selectedSize, onOpenCleanup }) {
   return (
     <div className="dashboard">
       {/* Lixo */}
       <section className="section junk">
         <h2><Trash2 color="var(--accent-red)" aria-hidden="true" /> Para o Lixo</h2>
-        <p>Caches inúteis e pesados que você NUNCA deve fazer backup.</p>
+        <p>Caches pesados que você NUNCA deve levar no backup. Limpe antes para o backup ficar menor.</p>
+        {onOpenCleanup && (
+          <button type="button" className="btn-secondary btn-compact" onClick={onOpenCleanup}>
+            <Sparkles size={18} aria-hidden="true" /> Limpar antes do backup
+          </button>
+        )}
         <ul className="file-list">
           {scanData.junk.map((j) => {
             const name = j.name || j.path.split('\\').pop();
+            // node_modules de projeto ativo não é lixo: apagar quebra o projeto até o próximo npm install
+            const review = name === 'node_modules';
             return (
               <li key={j.path}>
                 <strong className="friendly-title">{name}</strong>
                 <PathLine path={j.path} />
-                <span className="badge" style={{ color: 'var(--accent-red)', background: 'var(--accent-red-glow)' }}>Pode Apagar</span>
+                {review
+                  ? <span className="badge" style={{ color: 'var(--accent-amber)', background: 'var(--accent-amber-glow)' }}>Fora do backup (revise antes de apagar)</span>
+                  : <span className="badge" style={{ color: 'var(--accent-red)', background: 'var(--accent-red-glow)' }}>Pode Apagar</span>}
               </li>
             );
           })}

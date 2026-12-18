@@ -23,3 +23,10 @@ export const listDrives = () => request('/drives');
 export const loadSavedPlan = () => request('/load');
 export const unlockSecrets = (password) => request('/unlock', { password });
 export const exportPlan = (options) => request('/export', options);
+
+// Modo Limpeza: o navegador só manda IDs; os caminhos ficam no backend.
+export const scanCleanup = () => request('/cleanup/scan', {});
+export const previewCleanup = (itemIds) => request('/cleanup/preview', { item_ids: itemIds });
+export const runCleanup = (previewId) => request('/cleanup/run', { preview_id: previewId });
+export const runAdminCleanup = (tasks) => request('/cleanup/admin', { tasks });
+export const openCleanupItem = (itemId) => request('/cleanup/open', { item_id: itemId });
