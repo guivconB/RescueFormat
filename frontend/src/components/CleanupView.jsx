@@ -53,6 +53,7 @@ export function CleanupView() {
   const [data, setData] = useState(null);
   const [selected, setSelected] = useState(new Set());
   const [isScanning, setIsScanning] = useState(false);
+  const [scanProgress, setScanProgress] = useState(null);
   const [preview, setPreview] = useState(null);
   const [isRunning, setIsRunning] = useState(false);
   const [report, setReport] = useState(null);
@@ -63,9 +64,10 @@ export function CleanupView() {
 
   const analyze = async () => {
     setIsScanning(true);
+    setScanProgress({ done: 0, total: 15, pct: 0, step: 'Iniciando análise do PC...' });
     setReport(null);
     try {
-      const payload = await scanCleanup();
+      const payload = await scanCleanup(setScanProgress);
       setData(payload.data);
       // Só os itens seguros e prontos começam marcados
       setSelected(new Set(payload.data.items.filter((i) => i.risk === 'safe' && i.action !== 'guide' && isRunnable(i)).map((i) => i.id)));
@@ -141,10 +143,20 @@ export function CleanupView() {
 
       {isScanning && (
         <main>
-          <p className="scan-status" role="status">
-            <Gauge size={24} className="spinner" aria-hidden="true" />
-            Medindo caches, pastas grandes, jogos e o log do Windows. Leva cerca de um minuto...
-          </p>
+          <div className="progress-box" role="status" aria-live="polite">
+            <div className="progress-head">
+              <span>
+                <Gauge size={18} className="spinner icon-inline" aria-hidden="true" />
+                {scanProgress ? scanProgress.step : 'Medindo caches, pastas grandes, jogos e logs do Windows...'}
+              </span>
+              {scanProgress && (
+                <strong>{scanProgress.done}/{scanProgress.total} · {scanProgress.pct}%</strong>
+              )}
+            </div>
+            <div className="volume-bar" style={{ '--bar': 'var(--accent-emerald)' }}>
+              <span style={{ width: `${Math.max(4, scanProgress ? scanProgress.pct : 10)}%` }} />
+            </div>
+          </div>
           <CleanupSkeleton />
         </main>
       )}

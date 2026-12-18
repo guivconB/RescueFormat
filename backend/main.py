@@ -1,13 +1,15 @@
 import json
 import os
 import shutil
+import threading
 from datetime import datetime
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
 import cleaner
 import cleanup_actions
+import offline_guide
 import scanner
 import vault
 from drives import list_drives
@@ -19,6 +21,7 @@ SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"
 PLAN_NAME = "Format_Master_Plan.json"
 SECRETS_NAME = "Segredos.enc"
 PROGRAMS_NAME = "programas.json"
+GUIDE_NAME = "Guia_de_Sobrevivencia.html"
 # Espaço reservado para os drivers exportados pelo DISM
 DRIVERS_RESERVE = 2 * 1024**3
 
@@ -33,6 +36,47 @@ _loaded_dir: str | None = None
 # Resultado da última varredura do Modo Limpeza. A limpeza (fase seguinte) vai usar os
 # caminhos guardados aqui; o navegador só manda os IDs dos itens escolhidos.
 _last_cleanup: dict | None = None
+
+
+class _ScanJob:
+    """Controla o estado e o progresso em tempo real de uma varredura em segundo plano."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._state = {"status": "idle", "done": 0, "total": 0, "pct": 0, "step": "", "data": None, "error": None}
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return dict(self._state)
+
+    def start(self, total: int, initial_step: str, worker) -> bool:
+        with self._lock:
+            if self._state["status"] == "running":
+                return False
+            self._state = {"status": "running", "done": 0, "total": total, "pct": 0, "step": initial_step,
+                           "data": None, "error": None}
+
+        def progress(done: int, step_total: int, step: str) -> None:
+            pct = round(100 * done / step_total) if step_total else 0
+            with self._lock:
+                self._state.update(done=done, total=step_total, pct=min(99, pct), step=step)
+
+        def run() -> None:
+            try:
+                data = worker(progress)
+            except Exception as e:
+                with self._lock:
+                    self._state.update(status="error", error=str(e), step="Erro na varredura.")
+                return
+            with self._lock:
+                self._state.update(status="done", done=self._state["total"], pct=100, step="Concluído!", data=data)
+
+        threading.Thread(target=run, daemon=True).start()
+        return True
+
+
+_scan_job = _ScanJob()
+_cleanup_job = _ScanJob()
 
 
 class ScanRequest(BaseModel):
@@ -81,6 +125,31 @@ def scan_directory(req: ScanRequest):
     data = fast_scan(path, req.max_depth)
     _last_scan = data
     return {"status": "success", "data": data}
+
+
+@app.post("/api/scan/start")
+def start_scan_directory(req: ScanRequest):
+    """Inicia a varredura de pré-formatação em segundo plano com progresso."""
+    global _last_scan
+    try:
+        path = resolve_scan_path(req.path)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+    def worker(on_progress):
+        global _last_scan
+        data = fast_scan(path, req.max_depth, on_progress=on_progress)
+        _last_scan = data
+        return data
+
+    started = _scan_job.start(7, "Iniciando varredura do sistema...", worker)
+    return {"status": "started" if started else "running"}
+
+
+@app.get("/api/scan/status")
+def get_scan_status():
+    """Devolve o progresso atual da varredura de pré-formatação."""
+    return _scan_job.snapshot()
 
 
 def _destinations() -> list[dict]:
@@ -175,6 +244,7 @@ def export_plan(req: ExportRequest):
         plan["winget_exported"] = programs is not None
         with open(os.path.join(export_dir, PLAN_NAME), "w", encoding="utf-8") as f:
             json.dump(plan, f, indent=4, ensure_ascii=False)
+        offline_guide.write_guide(os.path.join(export_dir, GUIDE_NAME), plan)
         _copy_scripts(export_dir)
     except OSError as e:
         raise HTTPException(500, f"Não foi possível gravar em {export_dir}: {e}")
@@ -248,6 +318,96 @@ def scan_cleanup():
     data = cleaner.cleanup_scan()
     _last_cleanup = data
     return {"status": "success", "data": data}
+
+
+@app.post("/api/cleanup/scan/start")
+def start_scan_cleanup():
+    """Inicia a análise do Modo Limpeza em segundo plano com progresso."""
+    def worker(on_progress):
+        global _last_cleanup
+        data = cleaner.cleanup_scan(on_progress=on_progress)
+        _last_cleanup = data
+        return data
+
+    started = _cleanup_job.start(15, "Iniciando análise do PC...", worker)
+    return {"status": "started" if started else "running"}
+
+
+@app.get("/api/cleanup/scan/status")
+def get_cleanup_scan_status():
+    """Devolve o progresso atual da análise do Modo Limpeza."""
+    return _cleanup_job.snapshot()
+
+
+@app.get("/api/backup/verify")
+def verify_backup(destination: str = Query("project", max_length=16)):
+    """Confere se o pacote gerado e a execução de Realizar_Backup.bat estão completos."""
+    dest = next((d for d in _destinations() if d["id"] == destination), None)
+    if dest is None:
+        raise HTTPException(400, "Destino inválido.")
+    export_dir = dest["path"]
+    plan_path = os.path.join(export_dir, PLAN_NAME)
+    if not os.path.isfile(plan_path):
+        return {"status": "success", "exists": False, "ready": False, "export_dir": export_dir,
+                "copied_gems": 0, "expected_gems": 0, "drivers_count": 0, "has_log": False,
+                "missing_gems": [], "checks": []}
+    try:
+        with open(plan_path, "r", encoding="utf-8") as f:
+            plan = json.load(f)
+    except (OSError, ValueError) as e:
+        raise HTTPException(500, f"Erro ao ler o plano no destino: {e}")
+
+    gems = plan.get("gems") or []
+    pastas_dir = os.path.join(export_dir, "Pastas")
+    missing_gems = []
+    copied_gems = 0
+    for g in gems:
+        gid = g.get("gem_id") or ""
+        target = os.path.join(pastas_dir, gid)
+        if os.path.isdir(target):
+            copied_gems += 1
+        else:
+            missing_gems.append(gid)
+
+    drivers_dir = os.path.join(export_dir, "Drivers")
+    drivers_count = 0
+    if os.path.isdir(drivers_dir):
+        for _, _, files in os.walk(drivers_dir):
+            drivers_count += sum(1 for name in files if name.lower().endswith(".inf"))
+
+    has_guide = os.path.isfile(os.path.join(export_dir, GUIDE_NAME))
+    has_scripts = all(os.path.isfile(os.path.join(export_dir, s)) for s in ("Realizar_Backup.bat", "Restaurar_Tudo.bat"))
+    has_secrets_ok = (not plan.get("has_secrets")) or os.path.isfile(os.path.join(export_dir, SECRETS_NAME))
+    has_log = os.path.isfile(os.path.join(export_dir, "backup.log"))
+    gems_ok = copied_gems == len(gems)
+    ready = gems_ok and has_scripts and has_guide and has_secrets_ok
+
+    checks = [
+        {"id": "plan", "label": "Plano e scripts de restauração", "ok": has_scripts,
+         "detail": "OK" if has_scripts else "Arquivos .bat ausentes"},
+        {"id": "guide", "label": "Guia HTML offline (Guia_de_Sobrevivencia.html)", "ok": has_guide,
+         "detail": "OK" if has_guide else "Ausente"},
+        {"id": "secrets", "label": "Cofre criptografado (Segredos.enc)", "ok": has_secrets_ok,
+         "detail": "Protegido com senha" if (plan.get("has_secrets") and has_secrets_ok)
+         else ("Não incluído (opcional)" if not plan.get("has_secrets") else "Ausente!")},
+        {"id": "gems", "label": "Pastas copiadas por Realizar_Backup.bat", "ok": gems_ok,
+         "detail": f"{copied_gems} de {len(gems)} pastas copiadas"},
+        {"id": "drivers", "label": "Drivers exportados (DISM)", "ok": drivers_count > 0,
+         "detail": f"{drivers_count} driver(s) (.inf)" if drivers_count > 0
+         else "Não exportados (rode como Administrador)"},
+    ]
+    return {
+        "status": "success",
+        "exists": True,
+        "ready": ready,
+        "export_dir": export_dir,
+        "copied_gems": copied_gems,
+        "expected_gems": len(gems),
+        "drivers_count": drivers_count,
+        "has_log": has_log,
+        "missing_gems": missing_gems,
+        "checks": checks,
+    }
 
 
 def _require_cleanup_scan() -> dict:

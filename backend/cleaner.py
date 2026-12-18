@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import winreg
 from concurrent.futures import ThreadPoolExecutor
@@ -657,28 +658,44 @@ def _totals(items: list[dict]) -> dict:
     return totals
 
 
-def cleanup_scan() -> dict:
+def cleanup_scan(on_progress=None) -> dict:
     """Varredura do Modo Limpeza. Só leitura: não apaga nem altera nada."""
     home = os.path.expanduser("~")
     started = time.time()
+    total_steps = 15
+    done_steps = 0
+    lock = threading.Lock()
+
+    if on_progress:
+        on_progress(0, total_steps, "Iniciando análise do PC...")
+
+    def tracked(label, fn, *args):
+        nonlocal done_steps
+        result = fn(*args)
+        if on_progress:
+            with lock:
+                done_steps += 1
+                on_progress(done_steps, total_steps, label)
+        return result
+
     with ThreadPoolExecutor(max_workers=10) as pool:
-        f_processes = pool.submit(running_processes)
-        f_known = pool.submit(get_known_folders, home)
-        f_recycle = pool.submit(recycle_bin_size)
-        f_android = pool.submit(lambda: find_android_images(android_sdk_root()))
-        f_node = pool.submit(find_stale_node_modules, home)
-        f_steam = pool.submit(lambda: steam_libraries(steam_root()))
-        f_volumes = pool.submit(get_volumes)
-        f_startup = pool.submit(get_startup_entries)
-        f_services = pool.submit(get_services)
-        f_events = pool.submit(get_events)
-        f_disk = pool.submit(check_disk_health)
-        f_pagefile = pool.submit(get_pagefile)
+        f_processes = pool.submit(tracked, "Processos abertos verificados", running_processes)
+        f_known = pool.submit(tracked, "Pastas do Windows localizadas", get_known_folders, home)
+        f_recycle = pool.submit(tracked, "Lixeira medida", recycle_bin_size)
+        f_android = pool.submit(tracked, "Imagens Android verificadas", lambda: find_android_images(android_sdk_root()))
+        f_node = pool.submit(tracked, "node_modules antigos verificados", find_stale_node_modules, home)
+        f_steam = pool.submit(tracked, "Bibliotecas do Steam lidas", lambda: steam_libraries(steam_root()))
+        f_volumes = pool.submit(tracked, "Espaço dos discos medido", get_volumes)
+        f_startup = pool.submit(tracked, "Inicialização do Windows lida", get_startup_entries)
+        f_services = pool.submit(tracked, "Serviços automáticos verificados", get_services)
+        f_events = pool.submit(tracked, "Logs de eventos analisados", get_events)
+        f_disk = pool.submit(tracked, "Saúde dos discos verificada", check_disk_health)
+        f_pagefile = pool.submit(tracked, "Arquivo de paginação lido", get_pagefile)
 
         known = f_known.result()
-        f_catalog = pool.submit(measure_catalog, CATALOG, f_processes.result())
-        f_downloads = pool.submit(find_downloads_installers, known.get("pasta_downloads"))
-        f_folders = pool.submit(large_folder_items, home, known)
+        f_catalog = pool.submit(tracked, "Caches de sistema e navegadores medidos", measure_catalog, CATALOG, f_processes.result())
+        f_downloads = pool.submit(tracked, "Instaladores em Downloads verificados", find_downloads_installers, known.get("pasta_downloads"))
+        f_folders = pool.submit(tracked, "Pastas grandes analisadas", large_folder_items, home, known)
 
         steam = f_steam.result()
         items = [*f_catalog.result(), *f_android.result(), *f_node.result(), *steam_move_items(steam),

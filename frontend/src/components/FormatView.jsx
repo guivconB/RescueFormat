@@ -25,7 +25,7 @@ function HealthIndicator({ health }) {
   );
 }
 
-function FormatStepper({ hasScan, hasExported }) {
+function FormatStepper({ hasScan, hasExported, isVerified }) {
   const steps = [
     {
       num: 1,
@@ -36,14 +36,14 @@ function FormatStepper({ hasScan, hasExported }) {
     {
       num: 2,
       title: 'Gerar pacote no destino',
-      desc: 'Defina a senha do cofre e grave os scripts no pen drive',
+      desc: 'Defina a senha do cofre e grave os scripts e o guia offline',
       state: hasExported ? 'done' : hasScan ? 'active' : 'pending',
     },
     {
       num: 3,
       title: 'Executar Realizar_Backup.bat',
-      desc: 'Rode o script gerado para copiar pastas e drivers',
-      state: hasExported ? 'active' : 'pending',
+      desc: isVerified ? 'Backup verificado — pronto para formatar!' : 'Rode o script gerado e clique em verificar',
+      state: isVerified ? 'done' : hasExported ? 'active' : 'pending',
     },
   ];
 
@@ -68,7 +68,9 @@ function FormatStepper({ hasScan, hasExported }) {
 export function FormatView({ scanData, onScanData, onRecovery, onCleanup }) {
   const notify = useToast();
   const [isScanning, setIsScanning] = useState(false);
+  const [scanProgress, setScanProgress] = useState(null);
   const [hasExported, setHasExported] = useState(false);
+  const [isVerified, setIsVerified] = useState(false);
   const [excludedGems, setExcludedGems] = useState([]);
   const [excludedPackages, setExcludedPackages] = useState([]);
   const [drives, setDrives] = useState([]);
@@ -93,9 +95,11 @@ export function FormatView({ scanData, onScanData, onRecovery, onCleanup }) {
 
   const startScan = async () => {
     setIsScanning(true);
+    setScanProgress({ done: 0, total: 7, pct: 0, step: 'Iniciando varredura do sistema...' });
     setHasExported(false);
+    setIsVerified(false);
     try {
-      const payload = await scanSystem();
+      const payload = await scanSystem(setScanProgress);
       if (!payload.data || !payload.data.junk) throw new Error('Retorno da API não possui os dados esperados.');
       onScanData(payload.data);
       // Itens opcionais (grandes e que podem ser baixados de novo) começam desmarcados
@@ -164,14 +168,24 @@ export function FormatView({ scanData, onScanData, onRecovery, onCleanup }) {
         </div>
       </header>
 
-      <FormatStepper hasScan={Boolean(scanData)} hasExported={hasExported} />
+      <FormatStepper hasScan={Boolean(scanData)} hasExported={hasExported} isVerified={isVerified} />
 
       {isScanning && (
         <main>
-          <p className="scan-status" role="status">
-            <HardDrive size={22} className="spinner" aria-hidden="true" />
-            Vasculhando o disco, o Registro do Windows e as pastas ocultas...
-          </p>
+          <div className="progress-box" role="status" aria-live="polite">
+            <div className="progress-head">
+              <span>
+                <HardDrive size={18} className="spinner icon-inline" aria-hidden="true" />
+                {scanProgress ? scanProgress.step : 'Vasculhando o disco, o Registro e as pastas ocultas...'}
+              </span>
+              {scanProgress && (
+                <strong>{scanProgress.done}/{scanProgress.total} · {scanProgress.pct}%</strong>
+              )}
+            </div>
+            <div className="volume-bar" style={{ '--bar': 'var(--accent-blue)' }}>
+              <span style={{ width: `${Math.max(4, scanProgress ? scanProgress.pct : 10)}%` }} />
+            </div>
+          </div>
           <ScanSkeleton />
         </main>
       )}
@@ -217,7 +231,8 @@ export function FormatView({ scanData, onScanData, onRecovery, onCleanup }) {
             neededSpace={neededSpace}
             excludedGems={excludedGems}
             excludedPackages={excludedPackages}
-            onExportSuccess={() => setHasExported(true)}
+            onExportSuccess={() => { setHasExported(true); setIsVerified(false); }}
+            onVerified={(ready) => setIsVerified(Boolean(ready))}
           />
         </main>
       )}

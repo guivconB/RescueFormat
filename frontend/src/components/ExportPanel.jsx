@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { AlertTriangle, HardDriveDownload, Lock, Save } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, HardDriveDownload, Lock, Save, ShieldCheck, XCircle } from 'lucide-react';
 import { formatSize, MIN_PASSWORD_LENGTH } from '../lib/format';
-import { exportPlan } from '../services/api';
+import { exportPlan, verifyBackup } from '../services/api';
 
 export function ExportPanel({
   drives,
@@ -12,11 +12,14 @@ export function ExportPanel({
   excludedGems,
   excludedPackages,
   onExportSuccess,
+  onVerified,
 }) {
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [result, setResult] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [verification, setVerification] = useState(null);
+  const [isVerifying, setIsVerifying] = useState(false);
 
   const passwordError = password && password.length < MIN_PASSWORD_LENGTH
     ? `A senha precisa ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`
@@ -51,6 +54,7 @@ export function ExportPanel({
         excluded_packages: excludedPackages,
       });
       setResult({ ok: true, message: payload.message });
+      setVerification(null);
       setPassword('');
       setPasswordConfirm('');
       if (onExportSuccess) onExportSuccess();
@@ -59,6 +63,18 @@ export function ExportPanel({
       setResult({ ok: false, message: 'Erro ao exportar o plano: ' + err.message });
     }
     setIsExporting(false);
+  };
+
+  const checkBackup = async () => {
+    setIsVerifying(true);
+    try {
+      const data = await verifyBackup(destination);
+      setVerification(data);
+      if (onVerified) onVerified(Boolean(data.ready));
+    } catch (err) {
+      setVerification({ error: err.message });
+    }
+    setIsVerifying(false);
   };
 
   return (
@@ -106,7 +122,11 @@ export function ExportPanel({
             className="password-input destination-select"
             aria-label="Destino do backup"
             value={destination}
-            onChange={(e) => onDestinationChange(e.target.value)}
+            onChange={(e) => {
+              onDestinationChange(e.target.value);
+              setVerification(null);
+              if (onVerified) onVerified(false);
+            }}
           >
             {drives.map((d) => (
               <option key={d.id} value={d.id}>
@@ -165,7 +185,48 @@ export function ExportPanel({
       {result && (
         <p className={result.ok ? 'success-msg' : 'error-msg'} role={result.ok ? 'status' : 'alert'}>
           {result.message}
+          {result.ok && ' O arquivo Guia_de_Sobrevivencia.html (funciona sem Python) também foi criado na mesma pasta.'}
         </p>
+      )}
+
+      <div className="verify-actions">
+        <button type="button" className="btn-secondary" onClick={checkBackup} disabled={isVerifying || isExporting}>
+          <ShieldCheck size={20} aria-hidden="true" />
+          {isVerifying ? 'Verificando pasta...' : 'Verificar se o backup terminou'}
+        </button>
+      </div>
+
+      {verification && (
+        <div className={`asset-box verify-box ${verification.ready ? 'ready' : ''}`} role="status">
+          {verification.error ? (
+            <p className="error-msg">{verification.error}</p>
+          ) : !verification.exists ? (
+            <p className="warning-msg" style={{ marginTop: 0 }}>
+              Nenhum plano encontrado ainda em <code className="inline-code">{verification.export_dir}</code>. Gere o pacote acima primeiro.
+            </p>
+          ) : (
+            <>
+              <h3>
+                {verification.ready
+                  ? <><CheckCircle2 size={20} className="icon-inline status-ok" aria-hidden="true" />Backup verificado — pronto para formatar!</>
+                  : <><AlertTriangle size={20} className="icon-inline status-partial" aria-hidden="true" />Falta concluir a cópia no destino</>}
+              </h3>
+              <ul className="verify-list">
+                {verification.checks.map((c) => (
+                  <li key={c.id}>
+                    <span className="verify-label">
+                      {c.ok
+                        ? <CheckCircle2 size={16} className="status-ok" aria-hidden="true" />
+                        : <XCircle size={16} className={c.id === 'drivers' ? 'status-partial' : 'status-error'} aria-hidden="true" />}
+                      {c.label}
+                    </span>
+                    <span className="verify-detail">{c.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
       )}
     </form>
   );

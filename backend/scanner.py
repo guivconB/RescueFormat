@@ -8,6 +8,7 @@ import winreg
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import threading
 
 from winutil import decode_output as _decode, is_reparse_dir, powershell_json as _powershell_json, run_cmd as _run
 
@@ -459,21 +460,37 @@ def walk_files(start_path, max_depth, downloads_dir=None):
     return results
 
 
-def fast_scan(start_path, max_depth=6):
+def fast_scan(start_path, max_depth=6, on_progress=None):
     """
     Realiza uma varredura profunda e mapeia TODOS os programas instalados e pastas de backup.
     As consultas lentas (winget, PowerShell, tamanhos) rodam em paralelo.
     """
     home = os.path.expanduser("~")
     downloads = get_known_folders(home).get("pasta_downloads")
+    total_steps = 7
+    done_steps = 0
+    lock = threading.Lock()
+
+    if on_progress:
+        on_progress(0, total_steps, "Iniciando varredura do sistema...")
+
+    def tracked(label, fn, *args):
+        nonlocal done_steps
+        result = fn(*args)
+        if on_progress:
+            with lock:
+                done_steps += 1
+                on_progress(done_steps, total_steps, label)
+        return result
+
     with ThreadPoolExecutor(max_workers=7) as pool:
-        f_walk = pool.submit(walk_files, start_path, max_depth, downloads)
-        f_gems = pool.submit(find_gems, home)
-        f_registry = pool.submit(get_installed_apps)
-        f_winget = pool.submit(get_winget_packages)
-        f_license = pool.submit(get_windows_license)
-        f_wifi = pool.submit(get_wifi_passwords)
-        f_disk = pool.submit(check_disk_health)
+        f_walk = pool.submit(tracked, "Arquivos e caches mapeados", walk_files, start_path, max_depth, downloads)
+        f_gems = pool.submit(tracked, "Pastas de backup medidas", find_gems, home)
+        f_registry = pool.submit(tracked, "Programas do Registro lidos", get_installed_apps)
+        f_winget = pool.submit(tracked, "Pacotes do winget consultados", get_winget_packages)
+        f_license = pool.submit(tracked, "Licença do Windows verificada", get_windows_license)
+        f_wifi = pool.submit(tracked, "Redes Wi-Fi mapeadas", get_wifi_passwords)
+        f_disk = pool.submit(tracked, "Saúde dos discos verificada", check_disk_health)
 
         windows_key, windows_license = f_license.result()
         registry_apps = f_registry.result()

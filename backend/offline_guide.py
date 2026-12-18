@@ -1,0 +1,505 @@
+"""Gera o Guia_de_Sobrevivencia.html autossuficiente para o PC recém-formatado.
+
+Funciona com duplo-clique em qualquer navegador (Edge/Chrome), sem Python, Node.js
+ou conexão com a internet. Nunca grava senhas ou chave do Windows no HTML: se o
+usuário quiser vê-las offline, seleciona o arquivo `Segredos.enc` e digita a senha
+para descriptografar localmente no navegador usando Web Crypto API (Fernet v2).
+"""
+import json
+
+FRIENDLY_NAMES = {
+    "antigravity": "Config. Antigravity",
+    "ssh": "Chaves SSH",
+    "gitconfig": "Configuração do Git",
+    "android_emulator": "Máquina Virtual Android",
+    "android_sdk": "Bibliotecas Android SDK",
+    "vscode": "Extensões VSCode",
+    "vscode_roaming": "Preferências VSCode",
+    "chrome_bookmarks": "Favoritos do Chrome",
+    "chrome_sessions": "Sessão do Chrome (Abas)",
+    "edge_bookmarks": "Favoritos do Edge",
+    "edge_sessions": "Sessão do Edge (Abas)",
+    "firefox_profiles": "Perfis do Firefox",
+    "windows_terminal": "Config. do Windows Terminal",
+    "obs_studio": "Cenas e Config. do OBS",
+    "saved_games": "Jogos Salvos",
+    "start_menu": "Atalhos do Menu Iniciar",
+    "pasta_documents": "Sua Pasta de Documentos",
+    "pasta_desktop": "Sua Área de Trabalho",
+    "pasta_pictures": "Sua Pasta de Imagens",
+    "pasta_videos": "Sua Pasta de Vídeos",
+    "pasta_music": "Sua Pasta de Músicas",
+    "pasta_downloads": "Downloads",
+}
+
+KNOWN_FOLDER_TARGETS = {
+    "pasta_documents": "Documentos",
+    "pasta_desktop": "Área de Trabalho",
+    "pasta_pictures": "Imagens",
+    "pasta_videos": "Vídeos",
+    "pasta_music": "Músicas",
+    "pasta_downloads": "Downloads",
+}
+
+RESTORE_TUTORIALS = {
+    "antigravity": r"Abra o Explorador de Arquivos, navegue até %USERPROFILE%\.gemini\antigravity e cole a pasta do backup por cima da existente.",
+    "android_emulator": "Copie a pasta do Pen Drive e cole exatamente no mesmo caminho indicado abaixo. O Android Studio reconhecerá automaticamente.",
+    "vscode_roaming": 'Aperte as teclas [Win + R], digite "%appdata%" e dê Enter. Ache a pasta "Code" e substitua pelo seu backup.',
+    "vscode": 'Aperte as teclas [Win + R], digite "%userprofile%" e dê Enter. Entre na pasta ".vscode" e cole o backup lá.',
+    "chrome_sessions": r'Aperte as teclas [Win + R], digite "%localappdata%" e navegue até Google\Chrome\User Data\Default. Cole a pasta Sessions.',
+    "edge_sessions": r'Aperte as teclas [Win + R], digite "%localappdata%" e navegue até Microsoft\Edge\User Data\Default. Cole a pasta Sessions.',
+    "pasta_documents": "Simplesmente abra sua nova pasta Documentos do Windows e cole tudo.",
+    "pasta_desktop": "Simplesmente abra sua nova Área de Trabalho e cole os arquivos.",
+    "pasta_pictures": "Abra a pasta Imagens do Windows novo e cole o conteúdo do backup.",
+    "pasta_videos": "Abra a pasta Vídeos do Windows novo e cole o conteúdo do backup.",
+    "pasta_music": "Abra a pasta Músicas do Windows novo e cole o conteúdo do backup.",
+    "pasta_downloads": "Abra a pasta Downloads do Windows novo e cole o conteúdo do backup.",
+    "ssh": r"Cole a pasta .ssh em %USERPROFILE%. Suas chaves voltam a funcionar no Git e em servidores.",
+    "gitconfig": r"Cole o arquivo .gitconfig em %USERPROFILE% (nome, e-mail e preferências do Git).",
+    "chrome_bookmarks": r"Com o Chrome fechado, cole o arquivo Bookmarks em %LOCALAPPDATA%\Google\Chrome\User Data\Default.",
+    "edge_bookmarks": r"Com o Edge fechado, cole o arquivo Bookmarks em %LOCALAPPDATA%\Microsoft\Edge\User Data\Default.",
+    "firefox_profiles": r"Instale o Firefox, abra e feche uma vez, e cole as pastas em %APPDATA%\Mozilla\Firefox\Profiles.",
+    "windows_terminal": "Instale o Windows Terminal e cole o conteúdo na pasta LocalState indicada abaixo.",
+    "obs_studio": r"Instale o OBS e, antes de abrir, cole a pasta obs-studio em %APPDATA%.",
+    "saved_games": r"Cole o conteúdo em %USERPROFILE%\Saved Games antes de abrir os jogos.",
+}
+
+DEFAULT_TUTORIAL = "Copie a pasta do seu backup e cole no caminho exato indicado abaixo no novo computador."
+
+
+def _safe_json(data: dict) -> str:
+    """Serializa JSON escapando caracteres que poderiam fechar a tag <script>."""
+    return (
+        json.dumps(data, ensure_ascii=False)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+
+
+def _restore_target(gem: dict) -> str:
+    gid = gem.get("gem_id") or ""
+    if gid in KNOWN_FOLDER_TARGETS:
+        return f'Pasta "{KNOWN_FOLDER_TARGETS[gid]}" do Windows novo'
+    if gem.get("relative"):
+        return f"%USERPROFILE%\\{gem['relative']}"
+    return gem.get("path") or ""
+
+
+def _license_text(lic: dict | None) -> str | None:
+    if not lic or not lic.get("edition"):
+        return None
+    activated = "ativado" if lic.get("activated") else "não ativado"
+    if lic.get("key_source") == "firmware":
+        return f"{lic['edition']}: {activated}. A chave está gravada na placa-mãe (OEM): o Windows reinstalado se ativa sozinho neste mesmo PC."
+    if lic.get("activated"):
+        return f"{lic['edition']}: ativado. Se for licença digital (ligada à sua conta Microsoft ou a este hardware), a ativação volta sozinha após formatar."
+    return f"{lic['edition']}: {activated}. Guarde a chave no cofre, se houver."
+
+
+def _sanitize_plan(plan: dict) -> dict:
+    """Extrai apenas os dados públicos do plano (nunca inclui senhas nem chave)."""
+    apps = plan.get("apps") or {}
+    gems = []
+    for g in plan.get("gems") or []:
+        gid = g.get("gem_id") or ""
+        gems.append({
+            "gem_id": gid,
+            "name": FRIENDLY_NAMES.get(gid, gid.upper()),
+            "size": g.get("size") or 0,
+            "tutorial": RESTORE_TUTORIALS.get(gid, DEFAULT_TUTORIAL),
+            "target": _restore_target(g),
+        })
+    return {
+        "created_at": plan.get("created_at") or "",
+        "computer_name": plan.get("computer_name") or "",
+        "has_secrets": bool(plan.get("has_secrets")),
+        "license_text": _license_text(plan.get("windows_license")),
+        "gems": gems,
+        "apps": {
+            "auto": [{"id": p.get("id", ""), "name": p.get("name", "")} for p in apps.get("auto") or []],
+            "manual": [str(name) for name in apps.get("manual") or []],
+        },
+    }
+
+
+_TEMPLATE = r"""<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RescueFormat — Guia de Sobrevivência Offline</title>
+  <style>
+    :root {
+      --bg: #020617;
+      --surface: #0f172a;
+      --card: rgba(30, 41, 59, 0.65);
+      --inset: rgba(2, 6, 23, 0.6);
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --secondary: #cbd5e1;
+      --emerald: #34d399;
+      --emerald-bg: rgba(52, 211, 153, 0.14);
+      --blue: #60a5fa;
+      --blue-bg: rgba(96, 165, 250, 0.14);
+      --amber: #fbbf24;
+      --amber-bg: rgba(251, 191, 36, 0.14);
+      --red: #f87171;
+      --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      --mono: 'Cascadia Code', ui-monospace, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: var(--font); background: var(--bg); color: var(--text);
+      line-height: 1.6; padding: 32px 20px 64px;
+      background-image: radial-gradient(circle at 15% 15%, rgba(52,211,153,.12), transparent 35%),
+                        radial-gradient(circle at 85% 20%, rgba(96,165,250,.12), transparent 35%);
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+    header { text-align: center; }
+    .pill {
+      display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      letter-spacing: .05em; text-transform: uppercase; background: var(--emerald-bg); color: var(--emerald);
+      border: 1px solid rgba(52,211,153,.35); margin-bottom: 12px;
+    }
+    h1 { margin: 0 0 8px; font-size: clamp(1.9rem, 4vw, 2.8rem); letter-spacing: -.02em; }
+    .sub { margin: 0 auto; max-width: 680px; color: var(--secondary); }
+    .meta { margin-top: 8px; font-size: 0.88rem; color: var(--muted); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 24px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .card.highlight { border-color: rgba(52,211,153,.4); }
+    .card.vault { border-color: rgba(251,191,36,.35); }
+    h2 { margin: 0; font-size: 1.3rem; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    h3 { margin: 0; font-size: 1.08rem; color: var(--emerald); }
+    code {
+      font-family: var(--mono); font-size: .88rem; background: var(--inset);
+      padding: 2px 6px; border-radius: 6px; word-break: break-all;
+    }
+    .code-block { display: block; padding: 10px 12px; margin-top: 6px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+    .item {
+      background: var(--inset); border: 1px solid rgba(255,255,255,.06); border-radius: 12px;
+      padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .item.done { opacity: .55; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    label.check { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 700; flex: 1; }
+    input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--emerald); cursor: pointer; }
+    input[type="text"], input[type="search"], input[type="password"], input[type="file"] {
+      background: var(--inset); border: 1px solid var(--border); border-radius: 10px;
+      color: var(--text); padding: 10px 12px; font: inherit; min-height: 42px;
+    }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border);
+      background: rgba(255,255,255,.06); color: var(--text); text-decoration: none;
+      font-weight: 600; font-size: .86rem; cursor: pointer;
+    }
+    .btn:hover { background: rgba(255,255,255,.12); }
+    .btn.primary { background: var(--emerald); color: #022c22; border-color: transparent; }
+    .btn.yt { color: var(--red); border-color: rgba(248,113,113,.3); }
+    .badge {
+      padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700;
+      font-variant-numeric: tabular-nums; background: rgba(255,255,255,.08); color: var(--secondary);
+    }
+    .list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow-y: auto; }
+    .list li {
+      background: var(--inset); border: 1px solid rgba(255,255,255,.05); border-radius: 10px;
+      padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .err { color: var(--red); font-weight: 600; margin: 0; }
+    .ok { color: var(--emerald); font-weight: 600; margin: 0; }
+    .progress-bar { height: 8px; background: rgba(255,255,255,.08); border-radius: 999px; overflow: hidden; }
+    .progress-bar > span { display: block; height: 100%; background: var(--emerald); transition: width .2s; }
+    .hidden { display: none !important; }
+    .vault-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .vault-form input[type="password"] { flex: 1 1 200px; }
+    p.desc { margin: 0; color: var(--secondary); font-size: .92rem; }
+    p.small { margin: 0; color: var(--muted); font-size: .82rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="pill">Guia Offline · Sem Python ou Node</div>
+      <h1>RescueFormat — Guia de Sobrevivência</h1>
+      <p class="sub">Abra este arquivo a qualquer momento no PC recém-formatado para acompanhar a restauração passo a passo.</p>
+      <p class="meta" id="meta"></p>
+    </header>
+
+    <section class="card highlight">
+      <h2>Restauração automática em um clique</h2>
+      <p class="desc">
+        Na mesma pasta deste arquivo, dê duplo-clique em <code>Restaurar_Tudo.bat</code>.
+        Ele reinstala os drivers exportados, pede a senha do cofre para reconectar o Wi-Fi, devolve as pastas ao lugar certo e reinstala os programas pelo <code>winget</code>.
+      </p>
+      <p class="desc hidden" id="license-line"></p>
+    </section>
+
+    <section class="card vault hidden" id="vault-section">
+      <h2>Cofre de senhas (Segredos.enc)</h2>
+      <p class="desc">Por segurança, suas senhas não ficam gravadas neste HTML. Para vê-las offline, selecione o arquivo <code>Segredos.enc</code> da pasta do backup e digite sua senha:</p>
+      <form class="vault-form" id="vault-form">
+        <input type="file" id="vault-file" accept=".enc,.json" aria-label="Arquivo Segredos.enc" />
+        <input type="password" id="vault-pass" placeholder="Senha do backup" aria-label="Senha do backup" />
+        <button type="submit" class="btn primary">Desbloquear offline</button>
+      </form>
+      <p class="err hidden" id="vault-err" role="alert"></p>
+      <div class="grid hidden" id="vault-out"></div>
+    </section>
+
+    <section class="card">
+      <h2>
+        <span>Pastas salvas (checklist)</span>
+        <span class="badge" id="gems-progress"></span>
+      </h2>
+      <div class="progress-bar"><span id="gems-bar" style="width:0%"></span></div>
+      <div class="grid" id="gems-grid"></div>
+    </section>
+
+    <section class="card hidden" id="manual-section">
+      <h2>
+        <span>Programas para baixar manualmente</span>
+        <span class="badge" id="manual-count"></span>
+      </h2>
+      <input type="search" id="manual-search" placeholder="Filtrar programas..." aria-label="Filtrar programas manuais" />
+      <ul class="list" id="manual-list"></ul>
+    </section>
+
+    <section class="card hidden" id="auto-section">
+      <h2>
+        <span>Programas reinstalados pelo winget</span>
+        <span class="badge" id="auto-count"></span>
+      </h2>
+      <p class="desc">Estes itens estão no arquivo <code>programas.json</code> e são instalados por <code>Restaurar_Tudo.bat</code> ou <code>Instalar_Tudo.bat</code>.</p>
+      <ul class="list" id="auto-list"></ul>
+    </section>
+  </div>
+
+  <script id="plan-data" type="application/json">__PLAN_JSON__</script>
+  <script>
+  (function () {
+    const plan = JSON.parse(document.getElementById('plan-data').textContent);
+    const storeKey = 'rescueformat_guide_' + (plan.created_at || 'default');
+    let checked = {};
+    try { checked = JSON.parse(localStorage.getItem(storeKey) || '{}'); } catch { checked = {}; }
+    const saveChecked = () => { try { localStorage.setItem(storeKey, JSON.stringify(checked)); } catch {} };
+
+    const fmtSize = (b) => {
+      if (!b) return '0 KB';
+      if (b >= 1024 ** 3) return (b / 1024 ** 3).toFixed(1) + ' GB';
+      if (b >= 1024 ** 2) return (b / 1024 ** 2).toFixed(0) + ' MB';
+      return Math.max(1, Math.round(b / 1024)) + ' KB';
+    };
+
+    const el = (tag, cls, text) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text !== undefined) n.textContent = text;
+      return n;
+    };
+
+    const copyText = (text, btn) => {
+      navigator.clipboard?.writeText(text).then(() => {
+        const prev = btn.textContent;
+        btn.textContent = 'Copiado!';
+        setTimeout(() => { btn.textContent = prev; }, 1500);
+      }).catch(() => {});
+    };
+
+    const parts = [];
+    if (plan.computer_name) parts.push('PC: ' + plan.computer_name);
+    if (plan.created_at) parts.push('Gerado em: ' + plan.created_at.replace('T', ' '));
+    document.getElementById('meta').textContent = parts.join(' · ');
+
+    if (plan.license_text) {
+      const lic = document.getElementById('license-line');
+      lic.textContent = 'Licença: ' + plan.license_text;
+      lic.classList.remove('hidden');
+    }
+
+    // Pastas (gems)
+    const gemsGrid = document.getElementById('gems-grid');
+    const updateProgress = () => {
+      const total = plan.gems.length;
+      const done = plan.gems.filter((g) => checked['gem:' + g.gem_id]).length;
+      document.getElementById('gems-progress').textContent = done + ' / ' + total + ' restauradas';
+      document.getElementById('gems-bar').style.width = (total ? Math.round((done / total) * 100) : 0) + '%';
+    };
+
+    plan.gems.forEach((g) => {
+      const key = 'gem:' + g.gem_id;
+      const box = el('div', 'item' + (checked[key] ? ' done' : ''));
+      const top = el('div', 'row');
+      const lbl = el('label', 'check');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = Boolean(checked[key]);
+      cb.addEventListener('change', () => {
+        checked[key] = cb.checked;
+        box.classList.toggle('done', cb.checked);
+        saveChecked();
+        updateProgress();
+      });
+      lbl.append(cb, el('span', '', g.name));
+      top.append(lbl, el('span', 'badge', fmtSize(g.size)));
+
+      const src = el('p', 'small');
+      src.append('Origem no backup: ', el('code', '', 'Pastas\\' + g.gem_id));
+
+      const tut = el('p', 'desc', g.tutorial);
+
+      const dstWrap = el('div');
+      dstWrap.append(el('p', 'small', 'Destino no Windows novo:'));
+      dstWrap.append(el('code', 'code-block', g.target));
+
+      const actions = el('div', 'row');
+      const cp = el('button', 'btn', 'Copiar destino');
+      cp.type = 'button';
+      cp.addEventListener('click', () => copyText(g.target, cp));
+      const q = encodeURIComponent('como restaurar ' + g.name + ' no Windows');
+      const gg = el('a', 'btn', 'Google');
+      gg.href = 'https://www.google.com/search?q=' + q; gg.target = '_blank'; gg.rel = 'noreferrer';
+      const yt = el('a', 'btn yt', 'YouTube');
+      yt.href = 'https://www.youtube.com/results?search_query=' + q; yt.target = '_blank'; yt.rel = 'noreferrer';
+      actions.append(cp, gg, yt);
+
+      box.append(top, src, tut, dstWrap, actions);
+      gemsGrid.append(box);
+    });
+    updateProgress();
+
+    // Programas manuais
+    const manual = plan.apps.manual || [];
+    if (manual.length > 0) {
+      document.getElementById('manual-section').classList.remove('hidden');
+      document.getElementById('manual-count').textContent = manual.length + ' programas';
+      const mList = document.getElementById('manual-list');
+      const renderManual = (filter) => {
+        mList.textContent = '';
+        const q = (filter || '').trim().toLowerCase();
+        manual.filter((n) => !q || n.toLowerCase().includes(q)).forEach((name) => {
+          const key = 'app:' + name;
+          const li = el('li');
+          const lbl = el('label', 'check');
+          const cb = document.createElement('input');
+          cb.type = 'checkbox'; cb.checked = Boolean(checked[key]);
+          cb.addEventListener('change', () => { checked[key] = cb.checked; saveChecked(); });
+          lbl.append(cb, el('span', '', name));
+          const a = el('a', 'btn', 'Buscar download');
+          a.href = 'https://www.google.com/search?q=' + encodeURIComponent(name + ' download oficial');
+          a.target = '_blank'; a.rel = 'noreferrer';
+          li.append(lbl, a);
+          mList.append(li);
+        });
+      };
+      renderManual('');
+      document.getElementById('manual-search').addEventListener('input', (e) => renderManual(e.target.value));
+    }
+
+    // Programas winget
+    const auto = plan.apps.auto || [];
+    if (auto.length > 0) {
+      document.getElementById('auto-section').classList.remove('hidden');
+      document.getElementById('auto-count').textContent = auto.length + ' programas';
+      const aList = document.getElementById('auto-list');
+      auto.forEach((p) => {
+        const li = el('li');
+        li.append(el('span', '', p.name), el('code', '', p.id));
+        aList.append(li);
+      });
+    }
+
+    // Descriptografia offline do Segredos.enc (Fernet v2: PBKDF2-HMAC-SHA256 + AES-128-CBC + HMAC-SHA256)
+    if (plan.has_secrets) {
+      const sec = document.getElementById('vault-section');
+      sec.classList.remove('hidden');
+      const form = document.getElementById('vault-form');
+      const err = document.getElementById('vault-err');
+      const out = document.getElementById('vault-out');
+      const b64ToBytes = (s, url) => {
+        let norm = url ? s.replace(/-/g, '+').replace(/_/g, '/') : s;
+        while (norm.length % 4) norm += '=';
+        const bin = atob(norm);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return arr;
+      };
+      const showErr = (msg) => { err.textContent = msg; err.classList.remove('hidden'); };
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        err.classList.add('hidden');
+        if (!window.crypto || !window.crypto.subtle) {
+          showErr('Este navegador bloqueou a descriptografia em arquivo local. Use Restaurar_Tudo.bat para abrir o cofre.');
+          return;
+        }
+        const file = document.getElementById('vault-file').files[0];
+        const pass = document.getElementById('vault-pass').value;
+        if (!file || !pass) { showErr('Selecione o arquivo Segredos.enc e digite a senha.'); return; }
+        try {
+          const payload = JSON.parse(await file.text());
+          if (!payload.kdf || payload.kdf.name !== 'pbkdf2-sha256') {
+            showErr('Formato de cofre antigo (v1/scrypt). Use o RescueFormat ou Restaurar_Tudo.bat.');
+            return;
+          }
+          const salt = b64ToBytes(payload.kdf.salt, false);
+          const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+          const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: payload.kdf.iterations }, baseKey, 256);
+          const rawKey = new Uint8Array(bits);
+          const signKey = await crypto.subtle.importKey('raw', rawKey.subarray(0, 16), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+          const encKey = await crypto.subtle.importKey('raw', rawKey.subarray(16, 32), { name: 'AES-CBC' }, false, ['decrypt']);
+          const token = b64ToBytes(payload.data, true);
+          if (token.length < 57 || token[0] !== 0x80) throw new Error('Token inválido');
+          const valid = await crypto.subtle.verify('HMAC', signKey, token.subarray(token.length - 32), token.subarray(0, token.length - 32));
+          if (!valid) { showErr('Senha incorreta.'); return; }
+          const iv = token.subarray(9, 25);
+          const plain = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, encKey, token.subarray(25, token.length - 32));
+          const secrets = JSON.parse(new TextDecoder().decode(plain));
+
+          out.textContent = '';
+          if (secrets.windows_key) {
+            const kBox = el('div', 'item');
+            kBox.append(el('h3', '', 'Chave do Windows'), el('code', 'code-block', secrets.windows_key));
+            const cp = el('button', 'btn', 'Copiar chave'); cp.type = 'button';
+            cp.addEventListener('click', () => copyText(secrets.windows_key, cp));
+            kBox.append(cp);
+            out.append(kBox);
+          }
+          if (secrets.wifi_passwords && secrets.wifi_passwords.length) {
+            const wBox = el('div', 'item');
+            wBox.append(el('h3', '', 'Senhas de Wi-Fi'));
+            const ul = el('ul', 'list');
+            secrets.wifi_passwords.forEach((w) => {
+              const li = el('li');
+              li.append(el('strong', '', w.ssid), el('code', '', w.password));
+              ul.append(li);
+            });
+            wBox.append(ul);
+            out.append(wBox);
+          }
+          out.classList.remove('hidden');
+        } catch {
+          showErr('Não foi possível abrir o cofre. Confira o arquivo e a senha.');
+        }
+      });
+    }
+  })();
+  </script>
+</body>
+</html>
+"""
+
+
+def render_guide(plan: dict) -> str:
+    """Retorna o HTML completo do Guia de Sobrevivência para um plano."""
+    return _TEMPLATE.replace("__PLAN_JSON__", _safe_json(_sanitize_plan(plan)))
+
+
+def write_guide(path: str, plan: dict) -> None:
+    """Grava o Guia_de_Sobrevivencia.html em UTF-8."""
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(render_guide(plan))

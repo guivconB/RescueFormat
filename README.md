@@ -59,6 +59,7 @@ A pasta escolhida (`RescueFormat_Backup` no pen drive, ou `Arquivos_de_Backup_Ge
 - `Format_Master_Plan.json` (a memória do sistema)
 - `Segredos.enc` (senhas de Wi-Fi e chave do Windows, criptografadas)
 - `programas.json` (lista do winget)
+- `Guia_de_Sobrevivencia.html` → guia visual offline (abre com duplo-clique no navegador, sem Python nem Node, com checklist e abertura local do cofre `Segredos.enc`)
 - `Realizar_Backup.bat` → copia as pastas marcadas para `Pastas\` e exporta os drivers (pede permissão de administrador)
 - `Restaurar_Tudo.bat` → usado no PC formatado
 - `Instalar_Tudo.bat` → só reinstala os programas

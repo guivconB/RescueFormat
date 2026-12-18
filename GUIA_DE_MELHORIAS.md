@@ -195,7 +195,7 @@ E questionar: `android_sdk` tem vários GB e pode ser baixado de novo — talvez
 
 ## Fase 4 — Experiência de uso
 
-### 4.1 O Modo Pós-Formatação exige Python e Node no PC recém-formatado
+### 4.1 O Modo Pós-Formatação exige Python e Node no PC recém-formatado ✅ implementada (guia HTML offline)
 **Problema principal de UX:** depois de formatar, o PC não tem Python nem Node. O README manda abrir o `Iniciar_RescueFormat.bat`, que não vai funcionar. E o lançador também não roda `npm install` / `pip install`.
 
 **Como implementar (escolher uma ou combinar):**
@@ -206,7 +206,7 @@ E questionar: `android_sdk` tem vários GB e pode ser baixado de novo — talvez
 ### 4.2 Deixar o usuário escolher o que entra no backup
 Hoje a tela diz "o robô fará backup destas pastas" sem opção. Adicionar checkbox em cada gem e cada programa, tamanho de cada pasta e total selecionado. Enviar ao `/api/export` só os IDs escolhidos.
 
-### 4.3 Varredura lenta, sem progresso e com JSON gigante (parcialmente implementada: JSON enxuto ✅)
+### 4.3 Varredura lenta, sem progresso e com JSON gigante ✅ implementada
 **Onde:** `scanner.py`.
 
 **Status:** `files_by_category` já guarda apenas `{count, size}` por categoria (sem listar centenas de milhares de caminhos). Falta apenas o progresso em tempo real durante a varredura.

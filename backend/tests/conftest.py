@@ -54,10 +54,13 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DEFAULT_EXPORT_DIR", str(tmp_path / "export"))
     monkeypatch.setattr(main, "DRIVERS_RESERVE", 0)
     monkeypatch.setattr(main, "list_drives", lambda: [])
-    monkeypatch.setattr(main, "fast_scan", lambda path, depth: json.loads(json.dumps(FAKE_SCAN)))
+    monkeypatch.setattr(main, "fast_scan", lambda path, depth, **_: json.loads(json.dumps(FAKE_SCAN)))
     monkeypatch.setattr(scanner, "winget_export", fake_winget_export)
     monkeypatch.setattr(main, "_last_scan", None)
+    monkeypatch.setattr(main, "_last_cleanup", None)
     monkeypatch.setattr(main, "_loaded_dir", None)
+    monkeypatch.setattr(main, "_scan_job", main._ScanJob())
+    monkeypatch.setattr(main, "_cleanup_job", main._ScanJob())
     return TestClient(main.app, base_url="http://127.0.0.1")
 
 
