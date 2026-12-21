@@ -1,17 +1,45 @@
 import { useState } from 'react';
-import { BookOpen, Box, CheckCircle, IdCard, KeyRound, Lock, MapPin, RotateCcw, Search, Shield, Wifi, Zap } from 'lucide-react';
+import { BookOpen, Box, CheckCircle, Copy, Eye, EyeOff, FolderOpen, IdCard, KeyRound, Lock, MapPin, RotateCcw, Search, Shield, Wifi, Zap } from 'lucide-react';
 import { DEFAULT_TUTORIAL, friendlyName, licenseText, RESTORE_TUTORIALS, restoreTarget } from '../lib/format';
-import { unlockSecrets } from '../services/api';
+import { openBackupFolder, unlockSecrets } from '../services/api';
+import { useToast } from './Toast';
 
 const NO_KEY = 'Não encontrada ou não autorizada';
 const SEARCH_FROM = 6;
 
 // === MODO RECUPERAÇÃO (SOBREVIVÊNCIA) ===
 export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
+  const notify = useToast();
   const [unlockPassword, setUnlockPassword] = useState('');
   const [unlockError, setUnlockError] = useState('');
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [manualQuery, setManualQuery] = useState('');
+  const [revealedWifi, setRevealedWifi] = useState(() => new Set());
+
+  const copySecret = async (text, label) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify(`${label} copiada para a área de transferência.`, 'success');
+    } catch {
+      notify('Não foi possível copiar automaticamente.', 'error');
+    }
+  };
+
+  const toggleWifiVisibility = (ssid) => {
+    setRevealedWifi((prev) => {
+      const next = new Set(prev);
+      if (next.has(ssid)) next.delete(ssid); else next.add(ssid);
+      return next;
+    });
+  };
+
+  const openFolder = async () => {
+    try {
+      await openBackupFolder(null);
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+  };
 
   const unlock = async (e) => {
     e.preventDefault();
@@ -64,10 +92,17 @@ export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
         )}
 
         <div className="asset-box auto-restore-box">
-          <h3 style={{ color: 'var(--accent-emerald)' }}>
-            <Zap size={20} className="icon-inline" aria-hidden="true" />
-            Restauração automática em um clique
-          </h3>
+          <div className="auto-restore-head">
+            <h3 style={{ color: 'var(--accent-emerald)' }}>
+              <Zap size={20} className="icon-inline" aria-hidden="true" />
+              Restauração automática em um clique
+            </h3>
+            {scanData.backup_dir && (
+              <button type="button" className="btn-secondary btn-compact" onClick={openFolder}>
+                <FolderOpen size={16} aria-hidden="true" /> Abrir pasta do backup
+              </button>
+            )}
+          </div>
           <p>
             Na pasta do backup{scanData.backup_dir ? <> (<code className="inline-code">{scanData.backup_dir}</code>)</> : ''}, dê
             duplo-clique em <strong>Restaurar_Tudo.bat</strong>. Ele instala os drivers, reconecta as redes Wi-Fi
@@ -89,10 +124,19 @@ export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
 
           {scanData.windows_key && scanData.windows_key !== NO_KEY && (
             <div className="asset-box" style={{ borderColor: 'rgba(251, 191, 36, 0.35)' }}>
-              <h3 style={{ color: 'var(--accent-amber)' }}>
-                <KeyRound size={20} className="icon-inline" aria-hidden="true" />
-                Chave do Windows
-              </h3>
+              <div className="secret-head">
+                <h3 style={{ color: 'var(--accent-amber)' }}>
+                  <KeyRound size={20} className="icon-inline" aria-hidden="true" />
+                  Chave do Windows
+                </h3>
+                <button
+                  type="button"
+                  className="copy-btn"
+                  onClick={() => copySecret(scanData.windows_key, 'Chave do Windows')}
+                >
+                  <Copy size={14} aria-hidden="true" /> Copiar
+                </button>
+              </div>
               <code>{scanData.windows_key}</code>
             </div>
           )}
@@ -104,12 +148,33 @@ export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
                 Senhas de Wi-Fi
               </h3>
               <ul className="wifi-list">
-                {scanData.wifi_passwords.map((w) => (
-                  <li key={w.ssid}>
-                    <strong>{w.ssid}</strong>
-                    <code className="inline-code">{w.password}</code>
-                  </li>
-                ))}
+                {scanData.wifi_passwords.map((w) => {
+                  const visible = revealedWifi.has(w.ssid);
+                  return (
+                    <li key={w.ssid}>
+                      <strong>{w.ssid}</strong>
+                      <div className="secret-actions">
+                        <code className="inline-code">{visible ? w.password : '••••••••'}</code>
+                        <button
+                          type="button"
+                          className="copy-btn"
+                          aria-label={visible ? `Ocultar senha de ${w.ssid}` : `Mostrar senha de ${w.ssid}`}
+                          onClick={() => toggleWifiVisibility(w.ssid)}
+                        >
+                          {visible ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+                        </button>
+                        <button
+                          type="button"
+                          className="copy-btn"
+                          aria-label={`Copiar senha de ${w.ssid}`}
+                          onClick={() => copySecret(w.password, `Senha de ${w.ssid}`)}
+                        >
+                          <Copy size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}

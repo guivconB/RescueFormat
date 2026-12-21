@@ -64,6 +64,8 @@ CATALOG = [
     *[{"id": bid, "group": "navegador", "risk": "safe", "action": "contents", "close_first": exe,
        "paths": [rf"{base}\*\Cache", rf"{base}\*\Code Cache", rf"{base}\*\GPUCache"]}
       for bid, (base, exe) in _BROWSERS.items()],
+    {"id": "firefox_cache", "group": "navegador", "risk": "safe", "action": "contents",
+     "close_first": "firefox.exe", "paths": [r"%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2"]},
     {"id": "npm_cache", "group": "dev", "risk": "safe", "action": "command",
      "command": ["npm", "cache", "clean", "--force"], "paths": [r"%LOCALAPPDATA%\npm-cache"]},
     {"id": "yarn_cache", "group": "dev", "risk": "safe", "action": "command",

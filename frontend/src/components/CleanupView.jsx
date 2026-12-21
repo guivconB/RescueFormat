@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Gauge, Sparkles, Trash2 } from 'lucide-react';
+import { Activity, FolderOutput, Gauge, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
 import { isRunnable } from '../lib/cleanup';
 import { formatSize } from '../lib/format';
 import { previewCleanup, runCleanup, scanCleanup } from '../services/api';
@@ -48,15 +48,18 @@ function CleanupSkeleton() {
 }
 
 // Modo Limpeza: analisar (só leitura) → escolher → simular → confirmar → limpar → relatório.
-export function CleanupView() {
+export function CleanupView({ state, onStateChange }) {
   const notify = useToast();
-  const [data, setData] = useState(null);
-  const [selected, setSelected] = useState(new Set());
+  const { data, selected, report, activeTab } = state;
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(null);
   const [preview, setPreview] = useState(null);
   const [isRunning, setIsRunning] = useState(false);
-  const [report, setReport] = useState(null);
+
+  const patch = (updater) => onStateChange((prev) => ({
+    ...prev,
+    ...(typeof updater === 'function' ? updater(prev) : updater),
+  }));
 
   const itemsById = useMemo(() => Object.fromEntries((data ? data.items : []).map((i) => [i.id, i])), [data]);
   const byRisk = (risk) => (data ? data.items.filter((i) => i.risk === risk) : []);
@@ -65,12 +68,14 @@ export function CleanupView() {
   const analyze = async () => {
     setIsScanning(true);
     setScanProgress({ done: 0, total: 15, pct: 0, step: 'Iniciando análise do PC...' });
-    setReport(null);
+    patch({ report: null });
     try {
       const payload = await scanCleanup(setScanProgress);
-      setData(payload.data);
       // Só os itens seguros e prontos começam marcados
-      setSelected(new Set(payload.data.items.filter((i) => i.risk === 'safe' && i.action !== 'guide' && isRunnable(i)).map((i) => i.id)));
+      const initialSelected = new Set(
+        payload.data.items.filter((i) => i.risk === 'safe' && i.action !== 'guide' && isRunnable(i)).map((i) => i.id),
+      );
+      patch({ data: payload.data, selected: initialSelected, activeTab: 'clean' });
     } catch (err) {
       console.error(err);
       notify('Erro ao analisar o PC: ' + err.message, 'error');
@@ -78,16 +83,16 @@ export function CleanupView() {
     setIsScanning(false);
   };
 
-  const toggle = (id) => setSelected((prev) => {
-    const next = new Set(prev);
+  const toggle = (id) => patch((prev) => {
+    const next = new Set(prev.selected);
     if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
+    return { selected: next };
   });
 
-  const toggleAll = (items, value) => setSelected((prev) => {
-    const next = new Set(prev);
+  const toggleAll = (items, value) => patch((prev) => {
+    const next = new Set(prev.selected);
     items.forEach((i) => (value ? next.add(i.id) : next.delete(i.id)));
-    return next;
+    return { selected: next };
   });
 
   const simulate = async () => {
@@ -103,9 +108,8 @@ export function CleanupView() {
     setIsRunning(true);
     try {
       const payload = await runCleanup(preview.preview_id);
-      setReport(payload.data);
+      patch({ report: payload.data, selected: new Set() });
       setPreview(null);
-      setSelected(new Set());
       notify(`Limpeza concluída: ${formatSize(payload.data.freed) || '0 KB'} liberados.`, 'success');
     } catch (err) {
       notify('Erro na limpeza: ' + err.message, 'error');
@@ -120,6 +124,18 @@ export function CleanupView() {
   const admin = byRisk('admin');
   const health = data && data.system_health;
   const systemVolume = health && health.volumes.find((v) => v.system);
+  const healthAlerts = health
+    ? (health.events || []).length
+      + (health.startup || []).filter((e) => e.status !== 'ok').length
+      + (health.services || []).filter((s) => s.suggest_manual).length
+    : 0;
+
+  const tabs = [
+    { id: 'clean', label: 'Liberar espaço', count: safe.length + review.length, Icon: Trash2, color: 'var(--accent-emerald)' },
+    { id: 'move', label: 'Mover de disco', count: move.length, Icon: FolderOutput, color: 'var(--accent-blue)' },
+    { id: 'admin', label: 'Limpeza Admin', count: admin.length, Icon: ShieldAlert, color: 'var(--accent-red)' },
+    { id: 'health', label: 'Saúde e Lentidão', count: healthAlerts, Icon: Activity, color: 'var(--accent-amber)' },
+  ];
 
   return (
     <div className="container">
@@ -168,32 +184,90 @@ export function CleanupView() {
           <VolumeBars volumes={health.volumes} />
 
           <div className="summary-tiles">
-            <div className="tile" style={{ '--tile-color': 'var(--accent-emerald)' }}>
+            <button
+              type="button"
+              className="tile tile-btn"
+              style={{ '--tile-color': 'var(--accent-emerald)' }}
+              onClick={() => patch({ activeTab: 'clean' })}
+            >
               <span>Seguro para limpar</span><strong>{formatSize(data.totals.safe) || '0 KB'}</strong>
-            </div>
-            <div className="tile" style={{ '--tile-color': 'var(--accent-amber)' }}>
+            </button>
+            <button
+              type="button"
+              className="tile tile-btn"
+              style={{ '--tile-color': 'var(--accent-amber)' }}
+              onClick={() => patch({ activeTab: 'clean' })}
+            >
               <span>Para revisar</span><strong>{formatSize(data.totals.review) || '0 KB'}</strong>
-            </div>
-            <div className="tile" style={{ '--tile-color': 'var(--accent-blue)' }}>
+            </button>
+            <button
+              type="button"
+              className="tile tile-btn"
+              style={{ '--tile-color': 'var(--accent-blue)' }}
+              onClick={() => patch({ activeTab: 'move' })}
+            >
               <span>Pode mudar de disco</span><strong>{formatSize(data.totals.move) || '0 KB'}</strong>
-            </div>
-          </div>
-
-          <div className="dashboard cleanup-dashboard">
-            {safe.length > 0 && <CleanupGroup risk="safe" items={safe} selected={selected} onToggle={toggle} onToggleAll={toggleAll} />}
-            {review.length > 0 && <CleanupGroup risk="review" items={review} selected={selected} onToggle={toggle} onToggleAll={toggleAll} />}
-          </div>
-
-          <div className="run-bar">
-            <p>Selecionado: <strong>{formatSize(selectedSize) || '0 KB'}</strong> em {selected.size} {selected.size === 1 ? 'item' : 'itens'}</p>
-            <button type="button" className="btn-success" onClick={simulate} disabled={selected.size === 0}>
-              <Trash2 size={22} aria-hidden="true" /> Simular limpeza
             </button>
           </div>
 
-          {move.length > 0 && <MoveGuides items={move} targets={data.move_targets} />}
-          <AdminPanel adminItems={admin} />
-          <SystemHealthPanel health={health} />
+          <div className="cleanup-tabs" role="tablist" aria-label="Seções da análise de limpeza">
+            {tabs.map(({ id, label, count, Icon, color }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`cleanup-tab ${active ? 'active' : ''}`}
+                  style={{ '--tab-color': color }}
+                  onClick={() => patch({ activeTab: id })}
+                >
+                  <Icon size={17} aria-hidden="true" />
+                  <span>{label}</span>
+                  {count > 0 && <span className="cleanup-tab-badge">{count}</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          {activeTab === 'clean' && (
+            <>
+              {safe.length > 0 || review.length > 0 ? (
+                <>
+                  <div className="dashboard cleanup-dashboard">
+                    {safe.length > 0 && <CleanupGroup risk="safe" items={safe} selected={selected} onToggle={toggle} onToggleAll={toggleAll} />}
+                    {review.length > 0 && <CleanupGroup risk="review" items={review} selected={selected} onToggle={toggle} onToggleAll={toggleAll} />}
+                  </div>
+
+                  <div className="run-bar">
+                    <p>Selecionado: <strong>{formatSize(selectedSize) || '0 KB'}</strong> em {selected.size} {selected.size === 1 ? 'item' : 'itens'}</p>
+                    <button type="button" className="btn-success" onClick={simulate} disabled={selected.size === 0}>
+                      <Trash2 size={22} aria-hidden="true" /> Simular limpeza
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="asset-box empty-tab-box">
+                  <p>Nenhum cache pesado ou item de revisão encontrado. Confira as abas <strong>Mover de disco</strong>, <strong>Limpeza Admin</strong> ou <strong>Saúde e Lentidão</strong>.</p>
+                </div>
+              )}
+            </>
+          )}
+
+          {activeTab === 'move' && (
+            move.length > 0 ? (
+              <MoveGuides items={move} targets={data.move_targets} />
+            ) : (
+              <div className="asset-box empty-tab-box">
+                <p>Nenhuma pasta pessoal grande ou jogo do Steam precisando mudar de disco foi encontrado.</p>
+              </div>
+            )
+          )}
+
+          {activeTab === 'admin' && <AdminPanel adminItems={admin} />}
+
+          {activeTab === 'health' && <SystemHealthPanel health={health} />}
         </main>
       )}
 

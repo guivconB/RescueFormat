@@ -7,7 +7,7 @@ const NAV_ITEMS = [
   { id: 'recovery', label: 'Restaurar', Icon: RotateCcw, accent: 'var(--accent-amber)' },
 ];
 
-export function TopBar({ mode, onSelect, hasScanData }) {
+export function TopBar({ mode, onSelect, hasScanData, hasCleanupData }) {
   return (
     <header className="topbar-wrap">
       <nav className="topbar" aria-label="Navegação principal">
@@ -22,7 +22,7 @@ export function TopBar({ mode, onSelect, hasScanData }) {
         <div className="topbar-nav" role="list">
           {NAV_ITEMS.map(({ id, label, Icon, accent }) => {
             const active = mode === id;
-            const showDot = id === 'format' && hasScanData && !active;
+            const showDot = ((id === 'format' && hasScanData) || (id === 'cleanup' && hasCleanupData)) && !active;
             return (
               <button
                 key={id}
@@ -35,7 +35,7 @@ export function TopBar({ mode, onSelect, hasScanData }) {
               >
                 <Icon size={16} aria-hidden="true" />
                 <span>{label}</span>
-                {showDot && <span className="topbar-dot" title="Mapeamento carregado nesta sessão" aria-hidden="true" />}
+                {showDot && <span className="topbar-dot" title="Análise carregada nesta sessão" aria-hidden="true" />}
               </button>
             );
           })}

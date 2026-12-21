@@ -31,6 +31,7 @@ const ITEMS = {
   edge_cache: ['Cache do Edge', 'Imagens e scripts de sites. Você continua conectado nas contas.'],
   chrome_cache: ['Cache do Chrome', 'Imagens e scripts de sites. Você continua conectado nas contas.'],
   brave_cache: ['Cache do Brave', 'Imagens e scripts de sites. Você continua conectado nas contas.'],
+  firefox_cache: ['Cache do Firefox', 'Imagens e scripts de sites. Você continua conectado nas contas.'],
   npm_cache: ['Pacotes baixados pelo npm', 'Limpo com o próprio npm. O próximo npm install baixa de novo.'],
   yarn_cache: ['Pacotes baixados pelo Yarn', 'Limpo com o próprio Yarn. O próximo yarn install baixa de novo.'],
   pip_cache: ['Pacotes baixados pelo pip', 'Limpo com o próprio pip. O próximo pip install baixa de novo.'],

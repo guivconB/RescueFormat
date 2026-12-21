@@ -1,8 +1,20 @@
-// Chamadas vão para /api no próprio Vite, que repassa ao backend com o token de acesso.
+function embeddedToken() {
+  if (typeof document === 'undefined') return '';
+  const meta = document.querySelector('meta[name="rf-token"]');
+  return meta ? meta.getAttribute('content') || '' : '';
+}
+
+// Em dev as chamadas passam pelo proxy do Vite (que injeta o token); no .exe o FastAPI
+// injeta o token na <meta name="rf-token"> do index.html (Cache-Control: no-store).
 async function request(path, body) {
-  const options = body === undefined
-    ? {}
-    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const headers = {};
+  const token = embeddedToken();
+  if (token) headers['X-RescueFormat-Token'] = token;
+  let options = { headers };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    options = { method: 'POST', headers, body: JSON.stringify(body) };
+  }
   const res = await fetch(`/api${path}`, options);
   let payload = null;
   try {
@@ -42,6 +54,7 @@ export const loadSavedPlan = () => request('/load');
 export const unlockSecrets = (password) => request('/unlock', { password });
 export const exportPlan = (options) => request('/export', options);
 export const verifyBackup = (destination) => request(`/backup/verify?destination=${encodeURIComponent(destination)}`);
+export const openBackupFolder = (destination = null) => request('/backup/open', { destination });
 
 // Modo Limpeza: o navegador só manda IDs; os caminhos ficam no backend.
 export const scanCleanup = (onProgress) => (onProgress

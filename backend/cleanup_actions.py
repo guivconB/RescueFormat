@@ -20,6 +20,7 @@ from ctypes import wintypes
 from datetime import datetime
 
 from cleaner import CATALOG, FILE_ATTRIBUTE_REPARSE_POINT, dir_size, get_pagefile, running_processes
+from security import BUNDLE_ROOT, FROZEN
 
 EXECUTABLE_ACTIONS = {"contents", "command", "trash", "empty_recycle_bin"}
 PREVIEW_TTL = 15 * 60
@@ -290,7 +291,11 @@ def run_preview(preview_id: str, report_dir: str | None = None) -> dict:
 # --- Limpeza de administrador ---------------------------------------------------
 
 ADMIN_TASKS = ["restore_point", "windows_temp", "update_download", "component_cleanup", "system_check"]
-ADMIN_SCRIPT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cleanup_scripts")
+ADMIN_SCRIPT_DIR = (
+    os.path.join(BUNDLE_ROOT, "backend", "cleanup_scripts")
+    if FROZEN
+    else os.path.join(os.path.dirname(os.path.abspath(__file__)), "cleanup_scripts")
+)
 ADMIN_SCRIPT = "limpeza_admin.ps1"
 
 

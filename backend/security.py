@@ -1,19 +1,27 @@
 """Proteções da API local: token de acesso, origem, host e caminhos permitidos."""
 import os
 import secrets
+import sys
 
 from starlette.responses import JSONResponse
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FROZEN = getattr(sys, "frozen", False)
+# Quando empacotado (PyInstaller), _MEIPASS guarda recursos somente leitura (scripts, frontend/dist)
+# e PROJECT_ROOT aponta para a pasta do executável (onde ficam os backups e o token).
+BUNDLE_ROOT = sys._MEIPASS if FROZEN else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECT_ROOT = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else BUNDLE_ROOT
 TOKEN_FILE = os.path.join(PROJECT_ROOT, ".rescueformat_token")
 TOKEN_HEADER = "x-rescueformat-token"
 
 ALLOWED_HOSTS = {"localhost", "127.0.0.1"}
 # Porta do frontend (Vite). Mude com RESCUEFORMAT_UI_PORT se a 5173 estiver ocupada.
 UI_PORT = os.environ.get("RESCUEFORMAT_UI_PORT", "5173")
+SERVER_PORT = os.environ.get("RESCUEFORMAT_PORT", "8000")
 ALLOWED_ORIGINS = {
     f"http://localhost:{UI_PORT}",
     f"http://127.0.0.1:{UI_PORT}",
+    f"http://localhost:{SERVER_PORT}",
+    f"http://127.0.0.1:{SERVER_PORT}",
     "http://localhost:8000",
     "http://127.0.0.1:8000",
 }
@@ -38,7 +46,7 @@ class LocalOnlyMiddleware:
     """Recusa requisições que não venham do próprio frontend local.
 
     - Host precisa ser localhost/127.0.0.1 (bloqueia DNS rebinding).
-    - Origin, quando enviado, precisa ser o frontend (bloqueia sites de terceiros).
+    - Origin, quando enviado, precisa ser o frontend ou a própria origem do servidor (bloqueia sites de terceiros).
     - Sec-Fetch-Site "cross-site" é recusado (bloqueia GETs simples de outros sites).
     - Rotas /api/* exigem o token no header X-RescueFormat-Token.
     """
@@ -57,11 +65,13 @@ class LocalOnlyMiddleware:
         def deny(status, message):
             return JSONResponse({"detail": message}, status_code=status)(scope, receive, send)
 
-        if _host_without_port(headers.get("host", "")) not in self.allowed_hosts:
+        raw_host = headers.get("host", "")
+        if _host_without_port(raw_host) not in self.allowed_hosts:
             return await deny(400, "Host não permitido.")
 
         origin = headers.get("origin")
-        if origin is not None and origin not in ALLOWED_ORIGINS:
+        same_origin = f"http://{raw_host}" if raw_host else None
+        if origin is not None and origin not in ALLOWED_ORIGINS and origin != same_origin:
             return await deny(403, "Origem não permitida.")
 
         if headers.get("sec-fetch-site") == "cross-site":

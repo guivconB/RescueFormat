@@ -7,6 +7,8 @@ echo ===================================================
 echo.
 
 echo [0/2] Conferindo dependencias...
+where python >nul 2>&1 || (echo [ERRO] Python 3.10+ nao encontrado. Instale em https://www.python.org/downloads/ ou use o executavel RescueFormat.exe. & pause & exit /b 1)
+where npm >nul 2>&1 || (echo [ERRO] Node.js 20+ nao encontrado. Instale em https://nodejs.org/ ou use o executavel RescueFormat.exe. & pause & exit /b 1)
 python -c "import fastapi, uvicorn, cryptography" 2>nul || python -m pip install -r backend\requirements.txt
 if not exist "frontend\node_modules" (cd frontend && call npm install && cd ..)
 

@@ -44,6 +44,8 @@ KNOWN_FOLDER_TARGETS = {
 RESTORE_TUTORIALS = {
     "antigravity": r"Abra o Explorador de Arquivos, navegue até %USERPROFILE%\.gemini\antigravity e cole a pasta do backup por cima da existente.",
     "android_emulator": "Copie a pasta do Pen Drive e cole exatamente no mesmo caminho indicado abaixo. O Android Studio reconhecerá automaticamente.",
+    "android_sdk": r"Instale o Android Studio e cole o conteúdo em %LOCALAPPDATA%\Android (ou baixe os pacotes de novo pelo SDK Manager).",
+    "start_menu": r"Cole os atalhos em %APPDATA%\Microsoft\Windows\Start Menu se quiser recuperar a organização antiga do Menu Iniciar.",
     "vscode_roaming": 'Aperte as teclas [Win + R], digite "%appdata%" e dê Enter. Ache a pasta "Code" e substitua pelo seu backup.',
     "vscode": 'Aperte as teclas [Win + R], digite "%userprofile%" e dê Enter. Entre na pasta ".vscode" e cole o backup lá.',
     "chrome_sessions": r'Aperte as teclas [Win + R], digite "%localappdata%" e navegue até Google\Chrome\User Data\Default. Cole a pasta Sessions.',

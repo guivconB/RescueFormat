@@ -1044,6 +1044,111 @@ a.badge:hover {
 .verify-actions {
   display: flex;
   justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.auto-restore-head,
+.secret-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.auto-restore-head h3,
+.secret-head h3 {
+  margin-bottom: 0;
+}
+
+.secret-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* === RESUMO POR CATEGORIA (files_by_category) === */
+.category-summary {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  padding: 20px 24px;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-organic);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.category-summary-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.94rem;
+}
+
+.category-summary-head strong {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  color: var(--text-primary);
+}
+
+.category-summary-head span {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.category-bar {
+  display: flex;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.07);
+  gap: 2px;
+}
+
+.category-bar span {
+  height: 100%;
+  transition: width var(--transition-smooth);
+}
+
+.category-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+
+.category-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.category-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.category-name {
+  color: var(--text-secondary);
+}
+
+.category-chip strong {
+  color: var(--text-primary);
+}
+
+.category-count {
+  color: var(--text-muted);
+  font-size: 0.82rem;
 }
 
 .verify-box {

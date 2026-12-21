@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { AlertTriangle, CheckCircle2, HardDriveDownload, Lock, Save, ShieldCheck, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FolderOpen, HardDriveDownload, Lock, Save, ShieldCheck, XCircle } from 'lucide-react';
 import { formatSize, friendlyName, MIN_PASSWORD_LENGTH } from '../lib/format';
-import { exportPlan, verifyBackup } from '../services/api';
+import { exportPlan, openBackupFolder, verifyBackup } from '../services/api';
+import { useToast } from './Toast';
 
 const PROBLEM_TEXT = {
   failed: 'a cópia falhou; feche os programas que usam a pasta e rode o backup de novo (detalhes no backup.log)',
@@ -21,6 +22,7 @@ export function ExportPanel({
   onExportSuccess,
   onVerified,
 }) {
+  const notify = useToast();
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [result, setResult] = useState(null);
@@ -83,6 +85,14 @@ export function ExportPanel({
       if (onVerified) onVerified(false);
     }
     setIsVerifying(false);
+  };
+
+  const openFolder = async () => {
+    try {
+      await openBackupFolder(destination);
+    } catch (err) {
+      notify(err.message, 'error');
+    }
   };
 
   return (
@@ -198,6 +208,10 @@ export function ExportPanel({
       )}
 
       <div className="verify-actions">
+        <button type="button" className="btn-secondary" onClick={openFolder} disabled={isExporting}>
+          <FolderOpen size={20} aria-hidden="true" />
+          Abrir pasta no Explorer
+        </button>
         <button type="button" className="btn-secondary" onClick={checkBackup} disabled={isVerifying || isExporting}>
           <ShieldCheck size={20} aria-hidden="true" />
           {isVerifying ? 'Verificando pasta...' : 'Verificar se o backup terminou'}

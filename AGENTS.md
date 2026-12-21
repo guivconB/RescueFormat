@@ -36,6 +36,4 @@ Ferramenta local para Windows com três modos: **Só limpar o PC** (libera espa�
 
 ## Roadmap
 
-`GUIA_DE_MELHORIAS.md` é a fonte de verdade: as Fases 1 a 4 (incluindo guia HTML offline, progresso em tempo real e verificador de backup) e o Modo Limpeza (`GUIA_MODO_LIMPEZA.md`) estão implementados. Pendências:
-
-- Distribuição: executável único (PyInstaller com o front compilado) publicado no GitHub Releases.
+`GUIA_DE_MELHORIAS.md` é a fonte de verdade: as Fases 1 a 4 (incluindo guia HTML offline, progresso em tempo real e verificador de backup), o Modo Limpeza (`GUIA_MODO_LIMPEZA.md`) e a base de distribuição em executável único (`backend/launcher.py`, `RescueFormat.spec`, `build_exe.ps1` e `.github/workflows/release.yml`, com o FastAPI servindo `frontend/dist` e injetando o token via `<meta name="rf-token">`) estão implementados. Para publicar uma release, basta criar e enviar uma tag `v*` (ex.: `v1.0.0`).

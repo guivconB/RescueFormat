@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 import cleaner
@@ -15,10 +16,15 @@ import scanner
 import vault
 from drives import list_drives
 from scanner import NO_WINDOWS_KEY, fast_scan, folder_size
-from security import PROJECT_ROOT, LocalOnlyMiddleware, load_or_create_token, resolve_scan_path
+from security import BUNDLE_ROOT, FROZEN, PROJECT_ROOT, LocalOnlyMiddleware, load_or_create_token, resolve_scan_path
 
 DEFAULT_EXPORT_DIR = os.path.join(PROJECT_ROOT, "Arquivos_de_Backup_Gerados")
-SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts")
+SCRIPTS_DIR = (
+    os.path.join(BUNDLE_ROOT, "backend", "scripts")
+    if FROZEN
+    else os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts")
+)
+FRONTEND_DIST = os.path.join(BUNDLE_ROOT, "frontend", "dist")
 PLAN_NAME = "Format_Master_Plan.json"
 SECRETS_NAME = "Segredos.enc"
 PROGRAMS_NAME = "programas.json"
@@ -27,8 +33,9 @@ RESULT_NAME = "Resultado_Backup.json"  # gravado pelo backup.ps1
 # Espaço reservado para os drivers exportados pelo DISM
 DRIVERS_RESERVE = 2 * 1024**3
 
+_APP_TOKEN = load_or_create_token()
 app = FastAPI(title="RescueFormat API", docs_url=None, redoc_url=None, openapi_url=None)
-app.add_middleware(LocalOnlyMiddleware, token=load_or_create_token())
+app.add_middleware(LocalOnlyMiddleware, token=_APP_TOKEN)
 
 # Resultado da última varredura. A exportação usa SEMPRE estes dados, nunca
 # dados enviados pelo navegador; o navegador só escolhe o que tirar da lista.
@@ -114,6 +121,10 @@ class CleanupOpenRequest(BaseModel):
 
 class UnlockRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=256)
+
+
+class BackupOpenRequest(BaseModel):
+    destination: str | None = Field(None, max_length=16)
 
 
 @app.post("/api/scan")
@@ -500,6 +511,72 @@ def open_cleanup_item(req: CleanupOpenRequest):
     return {"status": "success"}
 
 
-@app.get("/")
+@app.post("/api/backup/open")
+def open_backup_folder(req: BackupOpenRequest):
+    """Abre no Explorador a pasta de backup (destino selecionado ou backup carregado)."""
+    if req.destination is not None:
+        dest = next((d for d in _destinations() if d["id"] == req.destination), None)
+        if dest is None:
+            raise HTTPException(400, "Destino inválido.")
+        target_dir = dest["path"]
+    else:
+        target_dir = _loaded_dir or DEFAULT_EXPORT_DIR
+    if not os.path.isdir(target_dir):
+        raise HTTPException(404, "A pasta de backup ainda não foi criada.")
+    try:
+        cleanup_actions.open_in_explorer(target_dir)
+    except cleanup_actions.CleanupError as e:
+        raise HTTPException(400, str(e))
+    return {"status": "success", "path": target_dir}
+
+
+def _render_frontend_index() -> HTMLResponse | None:
+    """Serve o index.html compilado injetando o token local (sem expor em cache nem via CORS)."""
+    index_path = os.path.join(FRONTEND_DIST, "index.html")
+    if not os.path.isfile(index_path):
+        return None
+    with open(index_path, "r", encoding="utf-8") as f:
+        html = f.read()
+    meta = f'<meta name="rf-token" content="{_APP_TOKEN}" />'
+    if "</head>" in html:
+        html = html.replace("</head>", f"  {meta}\n  </head>", 1)
+    else:
+        html = meta + html
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+
+def _safe_dist_file(rel_path: str) -> str | None:
+    if not rel_path or rel_path.startswith("api/") or rel_path in ("docs", "redoc", "openapi.json"):
+        return None
+    if not os.path.isdir(FRONTEND_DIST):
+        return None
+    root = os.path.realpath(FRONTEND_DIST)
+    candidate = os.path.realpath(os.path.join(root, rel_path))
+    try:
+        inside = os.path.commonpath([os.path.normcase(root), os.path.normcase(candidate)]) == os.path.normcase(root)
+    except ValueError:
+        return None
+    if not inside or not os.path.isfile(candidate):
+        return None
+    return candidate
+
+
+@app.get("/health")
 def health_check():
     return {"status": "online", "app": "RescueFormat Motor Backend"}
+
+
+@app.get("/")
+def root():
+    page = _render_frontend_index()
+    if page is not None:
+        return page
+    return {"status": "online", "app": "RescueFormat Motor Backend"}
+
+
+@app.get("/{asset_path:path}")
+def serve_frontend_asset(asset_path: str):
+    file_path = _safe_dist_file(asset_path)
+    if file_path is None:
+        raise HTTPException(404, "Arquivo não encontrado.")
+    return FileResponse(file_path)

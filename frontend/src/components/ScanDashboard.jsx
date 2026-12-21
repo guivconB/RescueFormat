@@ -1,9 +1,54 @@
 import { useState } from 'react';
-import { Box, CheckCircle, DownloadCloud, Search, Sparkles, Trash2 } from 'lucide-react';
+import { Archive, Box, CheckCircle, Code2, DownloadCloud, FileText, Film, Search, Sparkles, Trash2 } from 'lucide-react';
 import { formatSize, friendlyName } from '../lib/format';
 import { PathLine } from './PathLine';
 
 const SEARCH_FROM = 6;
+
+const FILE_CATEGORIES = [
+  { key: 'media', label: 'Mídia', color: 'var(--accent-blue)', Icon: Film },
+  { key: 'archives', label: 'Compactados', color: 'var(--accent-amber)', Icon: Archive },
+  { key: 'documents', label: 'Documentos', color: 'var(--accent-emerald)', Icon: FileText },
+  { key: 'code', label: 'Código', color: 'var(--accent-red)', Icon: Code2 },
+];
+
+function CategorySummary({ categories }) {
+  if (!categories) return null;
+  const rows = FILE_CATEGORIES.map((cat) => {
+    const info = categories[cat.key] || { count: 0, size: 0 };
+    return { ...cat, count: info.count || 0, size: info.size || 0 };
+  });
+  const totalSize = rows.reduce((sum, r) => sum + r.size, 0);
+  const totalCount = rows.reduce((sum, r) => sum + r.count, 0);
+  if (totalCount === 0) return null;
+
+  return (
+    <section className="category-summary" aria-label="Resumo dos arquivos por categoria">
+      <div className="category-summary-head">
+        <strong>Raio-X do perfil por categoria</strong>
+        <span>{totalCount.toLocaleString('pt-BR')} arquivos · {formatSize(totalSize) || '0 KB'}</span>
+      </div>
+      <div className="category-bar" aria-hidden="true">
+        {rows.map((r) => {
+          if (r.size <= 0 || totalSize <= 0) return null;
+          const pct = Math.max(2, (r.size / totalSize) * 100);
+          return <span key={r.key} style={{ width: `${pct}%`, background: r.color }} title={`${r.label}: ${formatSize(r.size)}`} />;
+        })}
+      </div>
+      <div className="category-legend">
+        {rows.map(({ key, label, color, Icon, count, size }) => (
+          <div key={key} className="category-chip">
+            <span className="category-dot" style={{ background: color }} aria-hidden="true" />
+            <Icon size={15} style={{ color }} aria-hidden="true" />
+            <span className="category-name">{label}</span>
+            <strong>{formatSize(size) || '0 KB'}</strong>
+            <span className="category-count">({count.toLocaleString('pt-BR')})</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 const COLUMNS = [
   { key: 'gems', className: 'gems', Icon: CheckCircle, color: 'var(--accent-emerald)', title: 'Ouro Puro' },
@@ -94,7 +139,9 @@ export function ScanDashboard({
     : largeSlice;
 
   return (
-    <div className="dashboard format-dashboard">
+    <>
+      <CategorySummary categories={scanData.files_by_category} />
+      <div className="dashboard format-dashboard">
       {/* 1. Ouro Puro */}
       <section className="section gems">
         <div className="group-head">
@@ -281,5 +328,6 @@ export function ScanDashboard({
         </ul>
       </section>
     </div>
+    </>
   );
 }

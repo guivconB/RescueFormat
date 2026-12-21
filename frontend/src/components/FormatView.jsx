@@ -65,28 +65,37 @@ function FormatStepper({ hasScan, hasExported, isVerified }) {
 }
 
 // === MODO MAPEAMENTO (PRÉ-FORMATAÇÃO) ===
-export function FormatView({ scanData, onScanData, onRecovery, onCleanup }) {
+export function FormatView({ scanData, onScanData, state, onStateChange, onRecovery, onCleanup }) {
   const notify = useToast();
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(null);
-  const [hasExported, setHasExported] = useState(false);
-  const [isVerified, setIsVerified] = useState(false);
-  const [excludedGems, setExcludedGems] = useState([]);
-  const [excludedPackages, setExcludedPackages] = useState([]);
-  const [drives, setDrives] = useState([]);
-  const [driversReserve, setDriversReserve] = useState(0);
-  const [destination, setDestination] = useState('project');
+  const {
+    hasExported,
+    isVerified,
+    excludedGems,
+    excludedPackages,
+    drives,
+    driversReserve,
+    destination,
+  } = state;
+
+  const patch = (updater) => onStateChange((prev) => ({
+    ...prev,
+    ...(typeof updater === 'function' ? updater(prev) : updater),
+  }));
 
   const loadDrives = async () => {
     try {
       const payload = await listDrives();
-      setDrives(payload.drives);
-      setDriversReserve(payload.drivers_reserve || 0);
       // Prefere pen drive/HD externo; senão outro disco; por último a pasta do projeto
       const preferred = payload.drives.find((d) => d.removable)
         || payload.drives.find((d) => d.id !== 'project')
         || payload.drives[0];
-      if (preferred) setDestination(preferred.id);
+      patch({
+        drives: payload.drives,
+        driversReserve: payload.drivers_reserve || 0,
+        ...(preferred ? { destination: preferred.id } : {}),
+      });
     } catch (err) {
       console.error(err);
       notify('Não foi possível listar os discos: ' + err.message, 'error');
@@ -96,15 +105,16 @@ export function FormatView({ scanData, onScanData, onRecovery, onCleanup }) {
   const startScan = async () => {
     setIsScanning(true);
     setScanProgress({ done: 0, total: 7, pct: 0, step: 'Iniciando varredura do sistema...' });
-    setHasExported(false);
-    setIsVerified(false);
+    patch({ hasExported: false, isVerified: false });
     try {
       const payload = await scanSystem(setScanProgress);
       if (!payload.data || !payload.data.junk) throw new Error('Retorno da API não possui os dados esperados.');
       onScanData(payload.data);
       // Itens opcionais (grandes e que podem ser baixados de novo) começam desmarcados
-      setExcludedGems(payload.data.gems.filter((g) => g.optional).map((g) => g.gem_id));
-      setExcludedPackages([]);
+      patch({
+        excludedGems: payload.data.gems.filter((g) => g.optional).map((g) => g.gem_id),
+        excludedPackages: [],
+      });
       loadDrives();
     } catch (err) {
       console.error(err);
@@ -113,18 +123,20 @@ export function FormatView({ scanData, onScanData, onRecovery, onCleanup }) {
     setIsScanning(false);
   };
 
-  const toggle = (setList) => (id) => {
-    setList((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+  const toggleKey = (key) => (id) => {
+    patch((prev) => ({
+      [key]: prev[key].includes(id) ? prev[key].filter((x) => x !== id) : [...prev[key], id],
+    }));
   };
 
   const toggleAllGems = (selectAll) => {
     if (!scanData) return;
-    setExcludedGems(selectAll ? [] : scanData.gems.map((g) => g.gem_id));
+    patch({ excludedGems: selectAll ? [] : scanData.gems.map((g) => g.gem_id) });
   };
 
   const toggleAllPackages = (selectAll) => {
     if (!scanData || !scanData.apps) return;
-    setExcludedPackages(selectAll ? [] : scanData.apps.auto.map((p) => p.id));
+    patch({ excludedPackages: selectAll ? [] : scanData.apps.auto.map((p) => p.id) });
   };
 
   const scrollToExport = () => {
@@ -196,8 +208,8 @@ export function FormatView({ scanData, onScanData, onRecovery, onCleanup }) {
             scanData={scanData}
             excludedGems={excludedGems}
             excludedPackages={excludedPackages}
-            onToggleGem={toggle(setExcludedGems)}
-            onTogglePackage={toggle(setExcludedPackages)}
+            onToggleGem={toggleKey('excludedGems')}
+            onTogglePackage={toggleKey('excludedPackages')}
             onToggleAllGems={toggleAllGems}
             onToggleAllPackages={toggleAllPackages}
             selectedSize={selectedSize}
@@ -226,13 +238,13 @@ export function FormatView({ scanData, onScanData, onRecovery, onCleanup }) {
           <ExportPanel
             drives={drives}
             destination={destination}
-            onDestinationChange={setDestination}
+            onDestinationChange={(value) => patch({ destination: value })}
             selectedSize={selectedSize}
             neededSpace={neededSpace}
             excludedGems={excludedGems}
             excludedPackages={excludedPackages}
-            onExportSuccess={() => { setHasExported(true); setIsVerified(false); }}
-            onVerified={(ready) => setIsVerified(Boolean(ready))}
+            onExportSuccess={() => patch({ hasExported: true, isVerified: false })}
+            onVerified={(ready) => patch({ isVerified: Boolean(ready) })}
           />
         </main>
       )}

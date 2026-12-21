@@ -16,8 +16,18 @@ RescueFormat ajuda a cuidar do PC em três situações: **só limpar** (liberar 
 - Windows 10 ou 11
 - Python 3.10+ e Node.js 20.19+ (só no PC de origem; a restauração não precisa deles)
 
-## 🚀 Como Iniciar o Projeto (Método Rápido)
+## 🚀 Como Iniciar o Projeto
 
+### Executável único (sem Python ou Node)
+Você pode baixar `RescueFormat.exe` na aba **Releases** do GitHub ou gerar localmente com:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build_exe.ps1
+```
+
+O executável gerado em `dist\RescueFormat.exe` serve a interface compilada localmente em `127.0.0.1` e abre o navegador automaticamente.
+
+### Método rápido (desenvolvimento)
 Para não precisar abrir múltiplos terminais, o projeto conta com um script inicializador:
 Basta dar **duplo-clique** no arquivo `Iniciar_RescueFormat.bat` localizado na raiz do projeto. Ele instala as dependências que faltarem, abre o Motor Python e a Interface React e abre o navegador.
 

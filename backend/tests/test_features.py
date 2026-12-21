@@ -176,3 +176,69 @@ def test_verify_backup_lifecycle(client):
     os.remove(export_file("Segredos.enc"))
     broken = client.get("/api/backup/verify?destination=project", headers=TOKEN).json()
     assert broken["ready"] is False
+
+
+# --- Abertura da pasta de backup, Firefox cache e modo executável -------------
+
+def test_firefox_cache_in_cleanup_catalog():
+    entry = next((e for e in cleaner.CATALOG if e["id"] == "firefox_cache"), None)
+    assert entry is not None
+    assert entry["risk"] == "safe"
+    assert entry["group"] == "navegador"
+    assert entry["close_first"] == "firefox.exe"
+    assert any("%LOCALAPPDATA%" in p for p in entry["paths"])
+
+
+def test_open_backup_folder_security_and_behavior(client, monkeypatch):
+    opened = []
+    monkeypatch.setattr(main.cleanup_actions, "open_in_explorer", lambda p: opened.append(p))
+
+    assert client.post("/api/backup/open", json={"destination": "project"}).status_code == 401
+    assert client.post("/api/backup/open", json={"destination": "Z:\\"}, headers=TOKEN).status_code == 400
+    assert client.post("/api/backup/open", json={"destination": "project"}, headers=TOKEN).status_code == 404
+
+    client.post("/api/scan", json={}, headers=TOKEN)
+    client.post("/api/export", json={}, headers=TOKEN)
+    r = client.post("/api/backup/open", json={"destination": "project"}, headers=TOKEN)
+    assert r.status_code == 200
+    assert opened == [main.DEFAULT_EXPORT_DIR]
+
+    # Sem destination explícito usa o último backup carregado (/api/load)
+    client.get("/api/load", headers=TOKEN)
+    r2 = client.post("/api/backup/open", json={}, headers=TOKEN)
+    assert r2.status_code == 200
+    assert opened[-1] == main.DEFAULT_EXPORT_DIR
+
+
+def test_fastapi_serves_compiled_frontend_with_token_meta(client, tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    (dist / "index.html").write_text("<html><head><title>RF</title></head><body>ok</body></html>", encoding="utf-8")
+    (assets / "app.js").write_text("console.log('ok');", encoding="utf-8")
+    secret_outside = tmp_path / "fora.txt"
+    secret_outside.write_text("segredo", encoding="utf-8")
+
+    monkeypatch.setattr(main, "FRONTEND_DIST", str(dist))
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert '<meta name="rf-token" content="test-token" />' in home.text
+    assert home.headers.get("cache-control") == "no-store"
+
+    asset = client.get("/assets/app.js")
+    assert asset.status_code == 200 and "console.log('ok')" in asset.text
+
+    # Path traversal e rotas de docs continuam bloqueados
+    assert client.get("/../fora.txt").status_code == 404
+    assert client.get("/docs").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
+
+    # /health sempre responde JSON (usado pelo launcher.py)
+    assert client.get("/health").json()["status"] == "online"
+
+    # Mesma origem em porta dinâmica (modo executável) é aceita; origem externa continua bloqueada
+    ok_dyn = client.get("/api/load", headers={**TOKEN, "Host": "127.0.0.1:8765", "Origin": "http://127.0.0.1:8765"})
+    assert ok_dyn.status_code == 200
+    bad = client.get("/api/load", headers={**TOKEN, "Host": "127.0.0.1:8765", "Origin": "https://evil.example"})
+    assert bad.status_code == 403

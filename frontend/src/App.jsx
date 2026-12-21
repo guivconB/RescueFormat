@@ -10,11 +10,27 @@ import { TopBar } from './components/TopBar';
 import { loadSavedPlan } from './services/api';
 
 // Só orquestra as telas: início, limpeza, preparar formatação e restauração.
+// Mantém o estado das análises aqui para que trocar de aba na TopBar não apague o trabalho feito.
 function App() {
   const notify = useToast();
   const [mode, setMode] = useState('home');
   const [recoveryOrigin, setRecoveryOrigin] = useState('home');
   const [scanData, setScanData] = useState(null);
+  const [formatState, setFormatState] = useState({
+    hasExported: false,
+    isVerified: false,
+    excludedGems: [],
+    excludedPackages: [],
+    drives: [],
+    driversReserve: 0,
+    destination: 'project',
+  });
+  const [cleanupState, setCleanupState] = useState({
+    data: null,
+    selected: new Set(),
+    report: null,
+    activeTab: 'clean',
+  });
 
   const openSavedPlan = async () => {
     try {
@@ -42,7 +58,12 @@ function App() {
 
   return (
     <div className="app-shell">
-      <TopBar mode={mode} onSelect={select} hasScanData={Boolean(scanData)} />
+      <TopBar
+        mode={mode}
+        onSelect={select}
+        hasScanData={Boolean(scanData)}
+        hasCleanupData={Boolean(cleanupState.data)}
+      />
 
       {mode === 'recovery' && scanData ? (
         <RecoveryView
@@ -51,11 +72,13 @@ function App() {
           onBackToFormat={recoveryOrigin === 'format' ? () => setMode('format') : null}
         />
       ) : mode === 'cleanup' ? (
-        <CleanupView />
+        <CleanupView state={cleanupState} onStateChange={setCleanupState} />
       ) : mode === 'format' ? (
         <FormatView
           scanData={scanData}
           onScanData={setScanData}
+          state={formatState}
+          onStateChange={setFormatState}
           onRecovery={() => {
             setRecoveryOrigin('format');
             setMode('recovery');
