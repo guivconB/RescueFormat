@@ -1,4 +1,5 @@
 """Testes das novas features: Guia HTML offline, progresso em tempo real e verificador de backup."""
+import json
 import os
 import time
 
@@ -90,6 +91,64 @@ def test_verify_backup_rejects_unknown_destination(client):
     assert client.get("/api/backup/verify?destination=Z:\\", headers=TOKEN).status_code == 400
 
 
+def _verify(client):
+    return client.get("/api/backup/verify?destination=project", headers=TOKEN).json()
+
+
+def _write_result(finished=True, drivers="ok", backup_id=None, **statuses):
+    """Grava o Resultado_Backup.json como o backup.ps1 faria."""
+    if backup_id is None:
+        with open(export_file(main.PLAN_NAME), encoding="utf-8") as f:
+            backup_id = json.load(f)["backup_id"]
+    with open(export_file(main.RESULT_NAME), "w", encoding="utf-8") as f:
+        json.dump({"backup_id": backup_id, "finished": finished, "drivers": drivers,
+                   "items": [{"gem_id": k, "status": v} for k, v in statuses.items()]}, f)
+
+
+def test_verify_backup_needs_successful_copy(client):
+    client.post("/api/scan", json={}, headers=TOKEN)
+    client.post("/api/export", json={}, headers=TOKEN)
+    for gid in ("pasta_documents", "android_sdk"):
+        os.makedirs(export_file(os.path.join("Pastas", gid)))
+
+    # As pastas existem, mas nenhuma cópia foi registrada
+    assert _verify(client)["ready"] is False
+
+    # Uma cópia falhou
+    _write_result(pasta_documents="failed", android_sdk="ok")
+    r = _verify(client)
+    assert r["ready"] is False and r["copied_gems"] == 1
+    assert r["problems"] == [{"gem_id": "pasta_documents", "reason": "failed"}]
+
+    # Interrompido: no meio da lista e no fim (durante os drivers)
+    _write_result(finished=False, pasta_documents="ok")
+    r = _verify(client)
+    assert r["ready"] is False and r["problems"] == [{"gem_id": "android_sdk", "reason": "not_run"}]
+    _write_result(finished=False, pasta_documents="ok", android_sdk="ok")
+    assert _verify(client)["ready"] is False
+
+    # Arquivo de resultado cortado no meio da gravação
+    with open(export_file(main.RESULT_NAME), "w", encoding="utf-8") as f:
+        f.write('{"backup_id": ')
+    assert _verify(client)["ready"] is False
+
+    # Tudo certo; drivers são opcionais, mas a falha aparece
+    _write_result(drivers="failed", pasta_documents="ok", android_sdk="ok")
+    r = _verify(client)
+    assert r["ready"] is True and r["problems"] == []
+    assert "falhou" in next(c for c in r["checks"] if c["id"] == "drivers")["detail"]
+
+    # Pasta copiada que sumiu do destino
+    os.rmdir(export_file(os.path.join("Pastas", "android_sdk")))
+    assert _verify(client)["problems"] == [{"gem_id": "android_sdk", "reason": "not_found"}]
+    os.makedirs(export_file(os.path.join("Pastas", "android_sdk")))
+    assert _verify(client)["ready"] is True
+
+    # Nova exportação: o resultado anterior deixa de valer
+    client.post("/api/export", json={}, headers=TOKEN)
+    assert _verify(client)["ready"] is False
+
+
 def test_verify_backup_lifecycle(client):
     # Antes de exportar
     empty = client.get("/api/backup/verify?destination=project", headers=TOKEN).json()
@@ -108,6 +167,7 @@ def test_verify_backup_lifecycle(client):
     os.makedirs(export_file(os.path.join("Drivers", "net")), exist_ok=True)
     with open(export_file(os.path.join("Drivers", "net", "driver.inf")), "w", encoding="utf-8") as f:
         f.write("[Version]\n")
+    _write_result(pasta_documents="ok", android_sdk="ok")
 
     done = client.get("/api/backup/verify?destination=project", headers=TOKEN).json()
     assert done["ready"] is True and done["copied_gems"] == 2 and done["drivers_count"] == 1

@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, HardDriveDownload, Lock, Save, ShieldCheck, XCircle } from 'lucide-react';
-import { formatSize, MIN_PASSWORD_LENGTH } from '../lib/format';
+import { formatSize, friendlyName, MIN_PASSWORD_LENGTH } from '../lib/format';
 import { exportPlan, verifyBackup } from '../services/api';
+
+const PROBLEM_TEXT = {
+  failed: 'a cópia falhou; feche os programas que usam a pasta e rode o backup de novo (detalhes no backup.log)',
+  source_missing: 'a pasta não existe mais no PC; mapeie o sistema e gere o pacote de novo',
+  not_found: 'foi copiada, mas sumiu do destino; rode o backup de novo',
+  not_run: 'ainda não foi copiada',
+};
 
 export function ExportPanel({
   drives,
@@ -73,6 +80,7 @@ export function ExportPanel({
       if (onVerified) onVerified(Boolean(data.ready));
     } catch (err) {
       setVerification({ error: err.message });
+      if (onVerified) onVerified(false);
     }
     setIsVerifying(false);
   };
@@ -224,6 +232,19 @@ export function ExportPanel({
                   </li>
                 ))}
               </ul>
+              {verification.copy_started && verification.problems.length > 0 && (
+                <>
+                  <p className="warning-msg">Não formate ainda. Estas pastas não estão completas no backup:</p>
+                  <ul className="verify-list">
+                    {verification.problems.map((p) => (
+                      <li key={p.gem_id}>
+                        <span className="verify-label">{friendlyName(p.gem_id)}</span>
+                        <span className="verify-detail">{PROBLEM_TEXT[p.reason] || PROBLEM_TEXT.failed}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </>
           )}
         </div>
