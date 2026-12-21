@@ -12,6 +12,20 @@ $plan = Get-Content -LiteralPath (Join-Path $root 'Format_Master_Plan.json') -Ra
 $log = Join-Path $root 'backup.log'
 $excludeDirs = @('node_modules', '.cache', '__pycache__', '.venv', 'venv', 'Arquivos_de_Backup_Gerados', 'RescueFormat_Backup', $root)
 
+# Resultado de cada item, lido pelo botão "Verificar se o backup terminou".
+# É gravado a cada passo: se o script for interrompido, "finished" continua falso.
+$resultPath = Join-Path $root 'Resultado_Backup.json'
+$result = @{ backup_id = [string]$plan.backup_id; finished = $false; items = @(); drivers = 'skipped' }
+
+function Save-Result {
+    [IO.File]::WriteAllText($resultPath, ($result | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $false))
+}
+
+function Add-Result([string]$GemId, [string]$Status) {
+    $result.items += @{ gem_id = $GemId; status = $Status }
+    try { Save-Result } catch { Write-Host " (não foi possível gravar o resultado: $($_.Exception.Message))" -ForegroundColor Yellow }
+}
+
 function Test-Admin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
     return ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -47,6 +61,7 @@ Wait-AppsClosed
 
 $ok = 0
 $failed = @()
+Save-Result  # invalida o resultado de uma execução anterior
 foreach ($gem in $plan.gems) {
     $src = ([string]$gem.path).TrimEnd('\')
     $dst = Join-Path $root ('Pastas\' + $gem.gem_id)
@@ -55,6 +70,7 @@ foreach ($gem in $plan.gems) {
     if (-not (Test-Path -LiteralPath $src)) {
         Write-Host ' origem não existe' -ForegroundColor Yellow
         $failed += "$($gem.gem_id) (origem não existe)"
+        Add-Result $gem.gem_id 'source_missing'
         continue
     }
 
@@ -63,9 +79,11 @@ foreach ($gem in $plan.gems) {
             New-Item -ItemType Directory -Force -Path $dst | Out-Null
             Copy-Item -LiteralPath $src -Destination $dst -Force
             $ok++
+            Add-Result $gem.gem_id 'ok'
             Write-Host ' ok' -ForegroundColor Green
         } catch {
             $failed += $gem.gem_id
+            Add-Result $gem.gem_id 'failed'
             Write-Host " falhou: $($_.Exception.Message)" -ForegroundColor Red
         }
         continue
@@ -76,9 +94,11 @@ foreach ($gem in $plan.gems) {
     & robocopy @rcArgs | Out-Null
     if ($LASTEXITCODE -ge 8) {
         $failed += $gem.gem_id
+        Add-Result $gem.gem_id 'failed'
         Write-Host " falhou (veja backup.log)" -ForegroundColor Red
     } else {
         $ok++
+        Add-Result $gem.gem_id 'ok'
         Write-Host ' ok' -ForegroundColor Green
     }
 }
@@ -90,14 +110,19 @@ if (Test-Admin) {
     New-Item -ItemType Directory -Force -Path $drivers | Out-Null
     & dism /online /export-driver "/destination:$drivers" | Out-Null
     if ($LASTEXITCODE -eq 0) {
+        $result.drivers = 'ok'
         Write-Host ' ok' -ForegroundColor Green
     } else {
         $failed += 'drivers'
+        $result.drivers = 'failed'
         Write-Host " falhou (código $LASTEXITCODE)" -ForegroundColor Red
     }
 } else {
     Write-Host 'Drivers NÃO exportados (precisa executar como administrador).' -ForegroundColor Yellow
 }
+
+$result.finished = $true
+try { Save-Result } catch { Write-Host "Não foi possível gravar o resultado: $($_.Exception.Message)" -ForegroundColor Yellow }
 
 Write-Host ''
 Write-Host "Resumo: $ok item(ns) copiado(s), $($failed.Count) com falha." -ForegroundColor Cyan

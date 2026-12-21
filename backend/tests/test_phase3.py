@@ -1,5 +1,6 @@
 """Testes da Fase 3: programas (winget), destino, scripts de backup e restauração."""
 import base64
+import ctypes
 import hashlib
 import json
 import os
@@ -179,7 +180,7 @@ def test_backup_and_restore_scripts(tmp_path):
     gitconfig = tmp_path / "perfil antigo" / ".gitconfig"
     gitconfig.write_text("[user]\n", encoding="utf-8")
 
-    plan = {"gems": [
+    plan = {"backup_id": "abc123", "gems": [
         {"gem_id": "projetos", "path": str(src), "kind": "dir", "relative": "Projetos & 100%"},
         {"gem_id": "gitconfig", "path": str(gitconfig), "kind": "file", "relative": ".gitconfig"},
     ]}
@@ -191,6 +192,10 @@ def test_backup_and_restore_scripts(tmp_path):
     assert not (backup / "Pastas" / "projetos" / "node_modules").exists()
     assert (backup / "Pastas" / "gitconfig" / ".gitconfig").exists()
 
+    result = json.loads((backup / "Resultado_Backup.json").read_text(encoding="utf-8"))
+    assert result["backup_id"] == "abc123" and result["finished"] is True
+    assert result["items"] == [{"gem_id": "projetos", "status": "ok"}, {"gem_id": "gitconfig", "status": "ok"}]
+
     # Restauração num "perfil novo" (USERPROFILE trocado só para este processo)
     new_profile = tmp_path / "perfil novo"
     new_profile.mkdir()
@@ -199,6 +204,35 @@ def test_backup_and_restore_scripts(tmp_path):
     assert code == 0, out
     assert (new_profile / "Projetos & 100%" / "sub" / "arquivo.txt").read_text(encoding="utf-8") == "conteúdo"
     assert (new_profile / ".gitconfig").read_text(encoding="utf-8") == "[user]\n"
+
+
+def test_backup_script_records_failures(tmp_path):
+    src = tmp_path / "origem"
+    src.mkdir()
+    (src / "livre.txt").write_text("a", encoding="utf-8")
+    locked = src / "preso.txt"
+    locked.write_text("b", encoding="utf-8")
+    backup = _prepare_backup_dir(tmp_path, {"backup_id": "abc123", "gems": [
+        {"gem_id": "presa", "path": str(src), "kind": "dir", "relative": "origem"},
+        {"gem_id": "sumiu", "path": str(tmp_path / "nao existe"), "kind": "dir", "relative": "nao existe"},
+    ]})
+
+    # Abre o arquivo sem compartilhamento, como um programa em uso faria
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel32.CreateFileW(str(locked), 0x80000000, 0, None, 3, 0, None)
+    assert handle != ctypes.c_void_p(-1).value
+    try:
+        code, out = _run_ps(backup / "backup.ps1", "-NoElevate", "-Yes")
+    finally:
+        kernel32.CloseHandle(handle)
+
+    assert code == 1, out
+    assert (backup / "Pastas" / "presa" / "livre.txt").exists()  # cópia parcial: a pasta existe
+    result = json.loads((backup / "Resultado_Backup.json").read_text(encoding="utf-8"))
+    assert result["finished"] is True
+    assert result["items"] == [{"gem_id": "presa", "status": "failed"}, {"gem_id": "sumiu", "status": "source_missing"}]
 
 
 def test_restore_script_opens_python_vault(tmp_path):

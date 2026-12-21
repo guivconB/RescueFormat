@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import threading
+import uuid
 from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Query
@@ -22,6 +23,7 @@ PLAN_NAME = "Format_Master_Plan.json"
 SECRETS_NAME = "Segredos.enc"
 PROGRAMS_NAME = "programas.json"
 GUIDE_NAME = "Guia_de_Sobrevivencia.html"
+RESULT_NAME = "Resultado_Backup.json"  # gravado pelo backup.ps1
 # Espaço reservado para os drivers exportados pelo DISM
 DRIVERS_RESERVE = 2 * 1024**3
 
@@ -228,6 +230,8 @@ def export_plan(req: ExportRequest):
         "gems": gems,
         "apps": {"auto": [p for p in apps["auto"] if p["id"] not in excluded_packages], "manual": apps["manual"]},
         "has_secrets": save_secrets,
+        # Liga o resultado do backup.ps1 a esta exportação: um resultado antigo não vale.
+        "backup_id": uuid.uuid4().hex,
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "computer_name": os.environ.get("COMPUTERNAME"),
     })
@@ -339,6 +343,18 @@ def get_cleanup_scan_status():
     return _cleanup_job.snapshot()
 
 
+def _read_backup_result(export_dir: str, plan: dict) -> dict | None:
+    """Resultado gravado pelo backup.ps1, ou None se não há um válido para este plano."""
+    try:
+        with open(os.path.join(export_dir, RESULT_NAME), "r", encoding="utf-8") as f:
+            result = json.load(f)
+    except (OSError, ValueError):  # ainda não rodou, ou foi interrompido no meio da gravação
+        return None
+    if not isinstance(result, dict) or not plan.get("backup_id") or result.get("backup_id") != plan["backup_id"]:
+        return None
+    return result
+
+
 @app.get("/api/backup/verify")
 def verify_backup(destination: str = Query("project", max_length=16)):
     """Confere se o pacote gerado e a execução de Realizar_Backup.bat estão completos."""
@@ -350,24 +366,29 @@ def verify_backup(destination: str = Query("project", max_length=16)):
     if not os.path.isfile(plan_path):
         return {"status": "success", "exists": False, "ready": False, "export_dir": export_dir,
                 "copied_gems": 0, "expected_gems": 0, "drivers_count": 0, "has_log": False,
-                "missing_gems": [], "checks": []}
+                "missing_gems": [], "problems": [], "checks": []}
     try:
         with open(plan_path, "r", encoding="utf-8") as f:
             plan = json.load(f)
     except (OSError, ValueError) as e:
         raise HTTPException(500, f"Erro ao ler o plano no destino: {e}")
 
+    # A pasta existir não prova nada: a cópia pode ter parado no meio. Só vale o que
+    # o backup.ps1 registrou como copiado sem erro nesta exportação.
     gems = plan.get("gems") or []
-    pastas_dir = os.path.join(export_dir, "Pastas")
-    missing_gems = []
-    copied_gems = 0
+    result = _read_backup_result(export_dir, plan)
+    finished = bool(result and result.get("finished") is True)
+    statuses = {i.get("gem_id"): i.get("status") for i in (result or {}).get("items") or []}
+    problems = []
     for g in gems:
         gid = g.get("gem_id") or ""
-        target = os.path.join(pastas_dir, gid)
-        if os.path.isdir(target):
-            copied_gems += 1
-        else:
-            missing_gems.append(gid)
+        status = statuses.get(gid, "not_run")
+        if status == "ok" and not os.path.isdir(os.path.join(export_dir, "Pastas", gid)):
+            status = "not_found"
+        if status != "ok":
+            problems.append({"gem_id": gid, "reason": status})
+    missing_gems = [p["gem_id"] for p in problems]
+    copied_gems = len(gems) - len(problems)
 
     drivers_dir = os.path.join(export_dir, "Drivers")
     drivers_count = 0
@@ -379,7 +400,16 @@ def verify_backup(destination: str = Query("project", max_length=16)):
     has_scripts = all(os.path.isfile(os.path.join(export_dir, s)) for s in ("Realizar_Backup.bat", "Restaurar_Tudo.bat"))
     has_secrets_ok = (not plan.get("has_secrets")) or os.path.isfile(os.path.join(export_dir, SECRETS_NAME))
     has_log = os.path.isfile(os.path.join(export_dir, "backup.log"))
-    gems_ok = copied_gems == len(gems)
+    gems_ok = finished and not problems
+    if not plan.get("backup_id"):
+        gems_detail = "Pacote de uma versão antiga; gere de novo e rode o Realizar_Backup.bat"
+    elif result is None:
+        gems_detail = "Rode o Realizar_Backup.bat desta exportação"
+    elif not finished:
+        gems_detail = f"{copied_gems} de {len(gems)} copiadas; o backup ainda está rodando ou foi interrompido"
+    else:
+        gems_detail = f"{copied_gems} de {len(gems)} copiadas sem erro"
+    drivers_failed = bool(result) and result.get("drivers") == "failed"
     ready = gems_ok and has_scripts and has_guide and has_secrets_ok
 
     checks = [
@@ -391,9 +421,10 @@ def verify_backup(destination: str = Query("project", max_length=16)):
          "detail": "Protegido com senha" if (plan.get("has_secrets") and has_secrets_ok)
          else ("Não incluído (opcional)" if not plan.get("has_secrets") else "Ausente!")},
         {"id": "gems", "label": "Pastas copiadas por Realizar_Backup.bat", "ok": gems_ok,
-         "detail": f"{copied_gems} de {len(gems)} pastas copiadas"},
-        {"id": "drivers", "label": "Drivers exportados (DISM)", "ok": drivers_count > 0,
-         "detail": f"{drivers_count} driver(s) (.inf)" if drivers_count > 0
+         "detail": gems_detail},
+        {"id": "drivers", "label": "Drivers exportados (DISM)", "ok": drivers_count > 0 and not drivers_failed,
+         "detail": "A exportação falhou; rode o backup de novo" if drivers_failed
+         else f"{drivers_count} driver(s) (.inf)" if drivers_count > 0
          else "Não exportados (rode como Administrador)"},
     ]
     return {
@@ -406,6 +437,8 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         "drivers_count": drivers_count,
         "has_log": has_log,
         "missing_gems": missing_gems,
+        "problems": problems,
+        "copy_started": result is not None,
         "checks": checks,
     }
 
