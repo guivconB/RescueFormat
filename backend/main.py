@@ -375,7 +375,8 @@ def verify_backup(destination: str = Query("project", max_length=16)):
     export_dir = dest["path"]
     plan_path = os.path.join(export_dir, PLAN_NAME)
     if not os.path.isfile(plan_path):
-        return {"status": "success", "exists": False, "ready": False, "export_dir": export_dir,
+        return {"status": "success", "exists": False, "ready": False, "copy_complete": False,
+                "export_dir": export_dir,
                 "copied_gems": 0, "expected_gems": 0, "drivers_count": 0, "has_log": False,
                 "missing_gems": [], "problems": [], "checks": []}
     try:
@@ -421,7 +422,10 @@ def verify_backup(destination: str = Query("project", max_length=16)):
     else:
         gems_detail = f"{copied_gems} de {len(gems)} copiadas sem erro"
     drivers_failed = bool(result) and result.get("drivers") == "failed"
-    ready = gems_ok and has_scripts and has_guide and has_secrets_ok
+    copy_complete = gems_ok and has_scripts and has_guide and has_secrets_ok
+    # Cópia completa no disco do Windows não protege nada: a formatação apagaria o backup.
+    outside_system_disk = not dest["system_disk"]
+    ready = copy_complete and outside_system_disk
 
     checks = [
         {"id": "plan", "label": "Plano e scripts de restauração", "ok": has_scripts,
@@ -437,11 +441,14 @@ def verify_backup(destination: str = Query("project", max_length=16)):
          "detail": "A exportação falhou; rode o backup de novo" if drivers_failed
          else f"{drivers_count} driver(s) (.inf)" if drivers_count > 0
          else "Não exportados (rode como Administrador)"},
+        {"id": "location", "label": "Backup fora do disco do Windows", "ok": outside_system_disk,
+         "detail": "OK" if outside_system_disk else "Está no disco que será formatado"},
     ]
     return {
         "status": "success",
         "exists": True,
         "ready": ready,
+        "copy_complete": copy_complete,
         "export_dir": export_dir,
         "copied_gems": copied_gems,
         "expected_gems": len(gems),
