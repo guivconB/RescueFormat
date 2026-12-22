@@ -19,6 +19,7 @@ function App() {
   const [formatState, setFormatState] = useState({
     hasExported: false,
     isVerified: false,
+    includedExtras: [],
     excludedGems: [],
     excludedPackages: [],
     drives: [],

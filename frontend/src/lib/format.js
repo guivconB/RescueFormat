@@ -2,6 +2,7 @@ export const MIN_PASSWORD_LENGTH = 8;
 
 const FRIENDLY_NAMES = {
   antigravity: 'Config. Antigravity',
+  claude_code: 'Config. Claude Code',
   ssh: 'Chaves SSH',
   gitconfig: 'Configuração do Git',
   android_emulator: 'Máquina Virtual Android',
@@ -50,6 +51,7 @@ export const RESTORE_TUTORIALS = {
   pasta_videos: 'Abra a pasta Vídeos do Windows novo e cole o conteúdo do backup.',
   pasta_music: 'Abra a pasta Músicas do Windows novo e cole o conteúdo do backup.',
   pasta_downloads: 'Abra a pasta Downloads do Windows novo e cole o conteúdo do backup.',
+  claude_code: 'Cole a pasta .claude em %USERPROFILE% antes de abrir o Claude Code. Se ele pedir, entre na sua conta de novo.',
   ssh: 'Cole a pasta .ssh em %USERPROFILE%. Suas chaves voltam a funcionar no Git e em servidores.',
   gitconfig: 'Cole o arquivo .gitconfig em %USERPROFILE% (nome, e-mail e preferências do Git).',
   chrome_bookmarks: 'Com o Chrome fechado, cole o arquivo Bookmarks em %LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default.',
@@ -62,7 +64,66 @@ export const RESTORE_TUTORIALS = {
 
 export const DEFAULT_TUTORIAL = 'Copie a pasta do seu backup e cole no caminho exato indicado abaixo no novo computador.';
 
-export const friendlyName = (gemId) => FRIENDLY_NAMES[gemId] || gemId.toUpperCase();
+const FILE_TUTORIAL = 'Copie o arquivo que está na pasta do backup indicada acima e cole no caminho abaixo.';
+// Itens de "O que ficou de fora" que o usuário escolheu levar
+const GROUP_TUTORIALS = {
+  cloud: 'Entre primeiro na conta do serviço de nuvem e espere sincronizar. Depois copie do backup só o que faltar, para não trocar arquivos novos por versões antigas.',
+  system_root: 'Esta pasta ficava na raiz do disco e não volta sozinha. Copie à mão para o caminho abaixo. Se for um programa ou jogo, talvez seja preciso instalar de novo.',
+};
+
+export function tutorialFor(gem) {
+  return RESTORE_TUTORIALS[gem.gem_id]
+    || GROUP_TUTORIALS[gem.group]
+    || (gem.kind === 'file' ? FILE_TUTORIAL : DEFAULT_TUTORIAL);
+}
+
+// Aceita o item inteiro (usa gem.name quando houver) ou só o ID
+export function friendlyName(gem) {
+  const id = typeof gem === 'string' ? gem : gem.gem_id || '';
+  return (typeof gem === 'object' && gem.name) || FRIENDLY_NAMES[id] || id.toUpperCase();
+}
+
+// Pastas que podem levar logins ou chaves sem criptografia para o destino do backup
+export const CREDENTIAL_GEMS = ['claude_code', 'ssh'];
+
+// Grupos de "O que ficou de fora", na ordem da tela. `rebuildable` só informa.
+export const UNCOVERED_GROUPS = [
+  {
+    key: 'personal',
+    title: 'Pastas suas',
+    hint: 'O app não conhece estas pastas e arquivos. Já vêm marcados: na dúvida, é melhor copiar.',
+  },
+  {
+    key: 'partial',
+    title: 'Salvas em parte',
+    hint: 'Só o que o app reconhece dentro delas já vai para o backup. Marque para levar o resto.',
+  },
+  {
+    key: 'config',
+    title: 'Configurações de programas',
+    hint: 'Úteis se você ainda usa o programa. Podem conter logins e chaves, que iriam sem criptografia para o destino.',
+  },
+  {
+    key: 'cloud',
+    title: 'Nuvem e celular',
+    hint: 'Confira se tudo já está na nuvem ou no aparelho. Marcar baixa para este PC os arquivos que só existem lá, e a restauração é manual.',
+  },
+  {
+    key: 'system_root',
+    title: 'Na raiz do disco do Windows',
+    hint: 'Costumam ser programas e jogos, que é melhor instalar de novo. Se marcar, a restauração é manual.',
+  },
+  {
+    key: 'rebuildable',
+    title: 'Caches que se recriam sozinhos',
+    hint: 'Não precisam de backup: os programas criam de novo quando forem usados.',
+  },
+];
+
+// Mesma regra do backend: o caminho está dentro da pasta (sem diferenciar maiúsculas)
+export function isInside(path, folder) {
+  return path.toLowerCase().startsWith(`${folder.toLowerCase().replace(/\\+$/, '')}\\`);
+}
 
 export function formatSize(bytes) {
   if (bytes === undefined || bytes === null) return '';

@@ -19,6 +19,9 @@ export function ExportPanel({
   neededSpace,
   excludedGems,
   excludedPackages,
+  includedExtras,
+  skipped,
+  onShowSkipped,
   onExportSuccess,
   onVerified,
 }) {
@@ -61,6 +64,7 @@ export function ExportPanel({
         destination,
         excluded_gems: excludedGems,
         excluded_packages: excludedPackages,
+        included_extras: includedExtras,
       });
       setResult({ ok: true, message: payload.message });
       setVerification(null);
@@ -190,6 +194,17 @@ export function ExportPanel({
         </div>
       </div>
 
+      {skipped && skipped.count > 0 && (
+        <p className="skipped-line">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            <strong>{skipped.count} {skipped.count === 1 ? 'item' : 'itens'} ({formatSize(skipped.size)})</strong>
+            {skipped.count === 1 ? ' não será salvo.' : ' não serão salvos.'}
+          </span>
+          <button type="button" className="link-btn" onClick={onShowSkipped}>Ver lista</button>
+        </p>
+      )}
+
       <button
         type="submit"
         className="btn-success"
@@ -252,7 +267,7 @@ export function ExportPanel({
                   <ul className="verify-list">
                     {verification.problems.map((p) => (
                       <li key={p.gem_id}>
-                        <span className="verify-label">{friendlyName(p.gem_id)}</span>
+                        <span className="verify-label">{friendlyName(p)}</span>
                         <span className="verify-detail">{PROBLEM_TEXT[p.reason] || PROBLEM_TEXT.failed}</span>
                       </li>
                     ))}
