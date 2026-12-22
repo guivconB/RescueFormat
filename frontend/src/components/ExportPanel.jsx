@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, FolderOpen, HardDriveDownload, Lock, Save, ShieldCheck, XCircle } from 'lucide-react';
 import { formatSize, friendlyName, MIN_PASSWORD_LENGTH } from '../lib/format';
 import { exportPlan, openBackupFolder, verifyBackup } from '../services/api';
+import { BeforeFormatChecklist } from './BeforeFormatChecklist';
+import { BookmarksPanel } from './BookmarksPanel';
 import { useToast } from './Toast';
 
 const PROBLEM_TEXT = {
@@ -19,6 +21,12 @@ export function ExportPanel({
   neededSpace,
   excludedGems,
   excludedPackages,
+  bookmarks,
+  excludedBookmarks,
+  onToggleBookmark,
+  includedExtras,
+  skipped,
+  onShowSkipped,
   onExportSuccess,
   onVerified,
 }) {
@@ -61,6 +69,8 @@ export function ExportPanel({
         destination,
         excluded_gems: excludedGems,
         excluded_packages: excludedPackages,
+        excluded_bookmarks: excludedBookmarks,
+        included_extras: includedExtras,
       });
       setResult({ ok: true, message: payload.message });
       setVerification(null);
@@ -79,7 +89,7 @@ export function ExportPanel({
     try {
       const data = await verifyBackup(destination);
       setVerification(data);
-      if (onVerified) onVerified(Boolean(data.ready));
+      if (onVerified) onVerified(Boolean(data.ready), Boolean(data.copy_complete));
     } catch (err) {
       setVerification({ error: err.message });
       if (onVerified) onVerified(false);
@@ -190,6 +200,19 @@ export function ExportPanel({
         </div>
       </div>
 
+      <BookmarksPanel bookmarks={bookmarks} excluded={excludedBookmarks} onToggle={onToggleBookmark} />
+
+      {skipped && skipped.count > 0 && (
+        <p className="skipped-line">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            <strong>{skipped.count} {skipped.count === 1 ? 'item' : 'itens'} ({formatSize(skipped.size)})</strong>
+            {skipped.count === 1 ? ' não será salvo.' : ' não serão salvos.'}
+          </span>
+          <button type="button" className="link-btn" onClick={onShowSkipped}>Ver lista</button>
+        </p>
+      )}
+
       <button
         type="submit"
         className="btn-success"
@@ -231,8 +254,13 @@ export function ExportPanel({
               <h3>
                 {verification.ready
                   ? <><CheckCircle2 size={20} className="icon-inline status-ok" aria-hidden="true" />Backup verificado — pronto para formatar!</>
-                  : <><AlertTriangle size={20} className="icon-inline status-partial" aria-hidden="true" />Falta concluir a cópia no destino</>}
+                  : <><AlertTriangle size={20} className="icon-inline status-partial" aria-hidden="true" />{verification.copy_complete ? 'Não formate ainda: o backup seria apagado' : 'Falta concluir a cópia no destino'}</>}
               </h3>
+              {verification.copy_complete && !verification.ready && (
+                <p className="warning-msg">
+                  A cópia terminou, mas está no disco que será formatado. Gere o backup em outro disco ou copie a pasta inteira para um pen drive.
+                </p>
+              )}
               <ul className="verify-list">
                 {verification.checks.map((c) => (
                   <li key={c.id}>
@@ -252,7 +280,7 @@ export function ExportPanel({
                   <ul className="verify-list">
                     {verification.problems.map((p) => (
                       <li key={p.gem_id}>
-                        <span className="verify-label">{friendlyName(p.gem_id)}</span>
+                        <span className="verify-label">{friendlyName(p)}</span>
                         <span className="verify-detail">{PROBLEM_TEXT[p.reason] || PROBLEM_TEXT.failed}</span>
                       </li>
                     ))}
@@ -263,6 +291,8 @@ export function ExportPanel({
           )}
         </div>
       )}
+
+      <BeforeFormatChecklist />
     </form>
   );
 }

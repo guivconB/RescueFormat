@@ -9,6 +9,7 @@ import json
 
 FRIENDLY_NAMES = {
     "antigravity": "Config. Antigravity",
+    "claude_code": "Config. Claude Code",
     "ssh": "Chaves SSH",
     "gitconfig": "Configuração do Git",
     "android_emulator": "Máquina Virtual Android",
@@ -56,6 +57,7 @@ RESTORE_TUTORIALS = {
     "pasta_videos": "Abra a pasta Vídeos do Windows novo e cole o conteúdo do backup.",
     "pasta_music": "Abra a pasta Músicas do Windows novo e cole o conteúdo do backup.",
     "pasta_downloads": "Abra a pasta Downloads do Windows novo e cole o conteúdo do backup.",
+    "claude_code": r"Cole a pasta .claude em %USERPROFILE% antes de abrir o Claude Code. Se ele pedir, entre na sua conta de novo.",
     "ssh": r"Cole a pasta .ssh em %USERPROFILE%. Suas chaves voltam a funcionar no Git e em servidores.",
     "gitconfig": r"Cole o arquivo .gitconfig em %USERPROFILE% (nome, e-mail e preferências do Git).",
     "chrome_bookmarks": r"Com o Chrome fechado, cole o arquivo Bookmarks em %LOCALAPPDATA%\Google\Chrome\User Data\Default.",
@@ -66,7 +68,62 @@ RESTORE_TUTORIALS = {
     "saved_games": r"Cole o conteúdo em %USERPROFILE%\Saved Games antes de abrir os jogos.",
 }
 
+# Mesmos textos de frontend/src/components/BeforeFormatChecklist.jsx
+BEFORE_FORMAT_CHECKLIST = [
+    {"title": "Senhas do navegador",
+     "text": "Não entram no backup, porque são criptografadas para este Windows. Confirme que a sincronização da conta está ligada ou guarde as senhas em um gerenciador."},
+    {"title": "Autenticador em duas etapas",
+     "text": "Garanta acesso aos códigos por outro aparelho ou tenha os códigos de recuperação à mão."},
+    {"title": "Conta Microsoft e BitLocker",
+     "text": "Tenha a senha da conta e a chave de recuperação do BitLocker anotadas fora deste PC."},
+]
+
 DEFAULT_TUTORIAL = "Copie a pasta do seu backup e cole no caminho exato indicado abaixo no novo computador."
+
+FILE_TUTORIAL = "Copie o arquivo que está na pasta do backup indicada acima e cole no caminho abaixo."
+# Itens de "O que ficou de fora" que o usuário escolheu levar
+GROUP_TUTORIALS = {
+    "cloud": "Entre primeiro na conta do serviço de nuvem e espere sincronizar. Depois copie do backup só o que faltar, "
+             "para não trocar arquivos novos por versões antigas.",
+    "system_root": "Esta pasta ficava na raiz do disco e não volta sozinha. Copie à mão para o caminho abaixo. "
+                   "Se for um programa ou jogo, talvez seja preciso instalar de novo.",
+}
+
+# Grupos de `not_included`, com o motivo mostrado no guia
+NOT_INCLUDED_REASONS = {
+    "unselected": "Desmarcado na lista de pastas",
+    "personal": "Pasta ou arquivo do seu perfil",
+    "config": "Configuração de programa",
+    "partial": "Salvo em parte: só o que o app reconhece foi para o backup",
+    "cloud": "Nuvem ou celular vinculado: confira se os arquivos estão lá",
+    "system_root": "Ficava na raiz do disco do Windows",
+    "rebuildable": "Cache que os programas recriam sozinhos",
+}
+
+
+def gem_name(gem: dict) -> str:
+    """Nome para mostrar ao usuário: o do próprio item (extras) ou o nome amigável do ID."""
+    gid = gem.get("gem_id") or ""
+    return gem.get("name") or FRIENDLY_NAMES.get(gid, gid.upper())
+
+
+def _tutorial(gem: dict) -> str:
+    gid = gem.get("gem_id") or ""
+    if gid in RESTORE_TUTORIALS:
+        return RESTORE_TUTORIALS[gid]
+    return GROUP_TUTORIALS.get(gem.get("group")) or (
+        FILE_TUTORIAL if gem.get("kind") == "file" else DEFAULT_TUTORIAL)
+
+
+def _not_included(plan: dict) -> list[dict]:
+    items = []
+    for item in plan.get("not_included") or []:
+        reason = NOT_INCLUDED_REASONS.get(item.get("group"), "")
+        if item.get("inside"):
+            reason = f'{reason}. Ficou de fora mesmo com "{item["inside"]}" no backup'
+        items.append({"name": item.get("name") or "", "path": item.get("path") or "",
+                      "size": item.get("size") or 0, "reason": reason})
+    return items
 
 
 def _safe_json(data: dict) -> str:
@@ -107,9 +164,9 @@ def _sanitize_plan(plan: dict) -> dict:
         gid = g.get("gem_id") or ""
         gems.append({
             "gem_id": gid,
-            "name": FRIENDLY_NAMES.get(gid, gid.upper()),
+            "name": gem_name(g),
             "size": g.get("size") or 0,
-            "tutorial": RESTORE_TUTORIALS.get(gid, DEFAULT_TUTORIAL),
+            "tutorial": _tutorial(g),
             "target": _restore_target(g),
         })
     return {
@@ -118,6 +175,11 @@ def _sanitize_plan(plan: dict) -> dict:
         "has_secrets": bool(plan.get("has_secrets")),
         "license_text": _license_text(plan.get("windows_license")),
         "gems": gems,
+        "bookmarks": [{"browser": str(b.get("browser") or ""), "profile": str(b.get("profile") or ""),
+                       "count": b.get("count") or 0, "file": b["file"]}
+                      for b in plan.get("bookmarks") or [] if b.get("file")],
+        "checklist": BEFORE_FORMAT_CHECKLIST,
+        "not_included": _not_included(plan),
         "apps": {
             "auto": [{"id": p.get("id", ""), "name": p.get("name", "")} for p in apps.get("auto") or []],
             "manual": [str(name) for name in apps.get("manual") or []],
@@ -219,6 +281,8 @@ _TEMPLATE = r"""<!doctype html>
     .hidden { display: none !important; }
     .vault-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
     .vault-form input[type="password"] { flex: 1 1 200px; }
+    .steps { margin: 0; padding-left: 22px; color: var(--secondary); font-size: .92rem; }
+    #before-format-list li { display: block; }
     p.desc { margin: 0; color: var(--secondary); font-size: .92rem; }
     p.small { margin: 0; color: var(--muted); font-size: .82rem; }
   </style>
@@ -262,6 +326,32 @@ _TEMPLATE = r"""<!doctype html>
       <div class="grid" id="gems-grid"></div>
     </section>
 
+    <section class="card hidden" id="missing-section">
+      <h2>
+        <span>Não foi salvo neste backup</span>
+        <span class="badge" id="missing-count"></span>
+      </h2>
+      <p class="desc">Estes itens existiam no PC e ficaram de fora. Da pasta <code>AppData</code>, só os programas reconhecidos foram salvos. Outras contas do Windows e a pasta <code>Windows.old</code> não foram verificadas.</p>
+      <ul class="list" id="missing-list"></ul>
+    </section>
+
+    <section class="card hidden" id="bookmarks-section">
+      <h2>
+        <span>Favoritos do navegador</span>
+        <span class="badge" id="bookmarks-count"></span>
+      </h2>
+      <p class="desc">
+        Se você entrar na conta do navegador e os favoritos voltarem sozinhos, não precisa importar: eles ficariam repetidos.
+        Senão, faça assim:
+      </p>
+      <ol class="desc steps">
+        <li>No Chrome ou no Edge, aperte <code>Ctrl + Shift + O</code> para abrir o gerenciador de favoritos.</li>
+        <li>No menu de três pontos dessa página, escolha <strong>Importar favoritos</strong>. No Edge, se ele perguntar a origem, escolha arquivo HTML de favoritos.</li>
+        <li>Selecione o arquivo do seu perfil, que está na pasta <code>Favoritos</code> deste backup.</li>
+      </ol>
+      <ul class="list" id="bookmarks-list"></ul>
+    </section>
+
     <section class="card hidden" id="manual-section">
       <h2>
         <span>Programas para baixar manualmente</span>
@@ -278,6 +368,12 @@ _TEMPLATE = r"""<!doctype html>
       </h2>
       <p class="desc">Estes itens estão no arquivo <code>programas.json</code> e são instalados por <code>Restaurar_Tudo.bat</code> ou <code>Instalar_Tudo.bat</code>.</p>
       <ul class="list" id="auto-list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Antes de formatar, confira</h2>
+      <p class="desc">O backup não cobre estes itens. Confira enquanto o Windows antigo ainda abre.</p>
+      <ul class="list" id="before-format-list"></ul>
     </section>
   </div>
 
@@ -373,6 +469,42 @@ _TEMPLATE = r"""<!doctype html>
       gemsGrid.append(box);
     });
     updateProgress();
+
+    // Favoritos: só nome de arquivo e contagem, nunca os links salvos
+    if (plan.bookmarks.length > 0) {
+      const total = plan.bookmarks.reduce((sum, b) => sum + b.count, 0);
+      document.getElementById('bookmarks-section').classList.remove('hidden');
+      document.getElementById('bookmarks-count').textContent = total + (total === 1 ? ' favorito' : ' favoritos');
+      plan.bookmarks.forEach((b) => {
+        const li = el('li');
+        const info = el('div');
+        info.append(el('strong', '', b.browser + ' - ' + b.profile), el('br'), el('code', '', 'Favoritos\\' + b.file));
+        li.append(info, el('span', 'badge', b.count + (b.count === 1 ? ' favorito' : ' favoritos')));
+        document.getElementById('bookmarks-list').append(li);
+      });
+    }
+
+    // O que o backup não cobre
+    plan.checklist.forEach((c) => {
+      const li = el('li');
+      li.append(el('strong', '', c.title), el('p', 'desc', c.text));
+      document.getElementById('before-format-list').append(li);
+    });
+
+    // O que ficou de fora
+    const missing = plan.not_included || [];
+    if (missing.length > 0) {
+      document.getElementById('missing-section').classList.remove('hidden');
+      document.getElementById('missing-count').textContent = missing.length + (missing.length === 1 ? ' item' : ' itens');
+      const missList = document.getElementById('missing-list');
+      missing.forEach((m) => {
+        const li = el('li');
+        const info = el('div');
+        info.append(el('strong', '', m.name), el('p', 'small', m.reason), el('code', '', m.path));
+        li.append(info, el('span', 'badge', fmtSize(m.size)));
+        missList.append(li);
+      });
+    }
 
     // Programas manuais
     const manual = plan.apps.manual || [];

@@ -45,6 +45,9 @@ BKP_RESCUEFORMAT/
 /Instalar_Tudo.bat
 /Realizar_Backup.bat
 
+# Worktrees temporárias do Claude Code
+.claude/worktrees/
+
 # Pastas de configuração de IDEs (VSCode, Antigravity, IntelliJ)
 .vscode/
 .idea/

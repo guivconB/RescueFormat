@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { BookOpen, Box, CheckCircle, Copy, Eye, EyeOff, FolderOpen, IdCard, KeyRound, Lock, MapPin, RotateCcw, Search, Shield, Wifi, Zap } from 'lucide-react';
-import { DEFAULT_TUTORIAL, friendlyName, licenseText, RESTORE_TUTORIALS, restoreTarget } from '../lib/format';
+import { friendlyName, licenseText, restoreTarget, tutorialFor } from '../lib/format';
 import { openBackupFolder, unlockSecrets } from '../services/api';
+import { BookmarksRestore } from './BookmarksPanel';
 import { useToast } from './Toast';
 
 const NO_KEY = 'Não encontrada ou não autorizada';
@@ -204,7 +205,7 @@ export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
 
           <div className="recovery-gem-grid">
             {scanData.gems.map((g, i) => {
-              const name = friendlyName(g.gem_id);
+              const name = friendlyName(g);
               const query = encodeURIComponent(`como restaurar ${name} no Windows`);
               return (
                 <div key={g.gem_id || i} className="asset-box recovery-gem-card">
@@ -215,7 +216,7 @@ export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
 
                   <div className="recovery-block">
                     <strong><BookOpen size={15} className="icon-inline" aria-hidden="true" />Tutorial Offline:</strong>
-                    <p>{RESTORE_TUTORIALS[g.gem_id] || DEFAULT_TUTORIAL}</p>
+                    <p>{tutorialFor(g)}</p>
                   </div>
 
                   <div className="recovery-block">
@@ -236,6 +237,8 @@ export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
             })}
           </div>
         </section>
+
+        <BookmarksRestore bookmarks={scanData.bookmarks || []} />
 
         {manualApps.length > 0 && (
           <section className="section apps" style={{ maxHeight: 540 }}>

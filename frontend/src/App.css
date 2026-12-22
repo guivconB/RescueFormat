@@ -29,8 +29,8 @@
   --accent-amber-glow: rgba(251, 191, 36, 0.14);
 
   /* Typography */
-  --font-sans: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-display: 'Space Grotesk', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Space Grotesk Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Code', ui-monospace, SFMono-Regular, Consolas, monospace;
 
   /* Shadows (Multi-layered organic) */
@@ -99,10 +99,8 @@ h1, h2, h3, h4 {
   margin: 0 auto;
   padding: 8px 16px;
   border-radius: var(--radius-pill);
-  background: var(--surface-elevated);
+  background: var(--surface-solid);
   border: 1px solid var(--glass-border);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--shadow-organic);
   display: flex;
   align-items: center;
@@ -651,6 +649,7 @@ a.badge:hover {
 
 /* === EXPORT AREA === */
 .export-container {
+  scroll-margin-top: 112px; /* altura da barra do topo fixa */
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -932,6 +931,7 @@ a.badge:hover {
 }
 
 .destination-select {
+  flex: 0 0 auto; /* o pai é uma coluna: o flex-basis de .password-input viraria altura */
   width: 100%;
   cursor: pointer;
 }
@@ -947,6 +947,17 @@ a.badge:hover {
   font-size: 0.9rem;
   margin-top: 12px;
   margin-bottom: 0;
+}
+
+/* .secure-box p tem prioridade maior e apagaria a cor e o espaço dos avisos */
+.secure-box .warning-msg {
+  color: var(--accent-amber);
+  margin: 12px 0 0;
+}
+
+.secure-box .error-msg {
+  color: var(--accent-red);
+  margin: 12px 0 0;
 }
 
 .license-line {
@@ -1220,7 +1231,14 @@ a.badge:hover {
   .format-dashboard,
   .export-grid,
   .stepper {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* No celular a barra do topo quebra em três linhas */
+@media (max-width: 720px) {
+  .export-container {
+    scroll-margin-top: 200px;
   }
 }
 

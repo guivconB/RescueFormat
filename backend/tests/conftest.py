@@ -51,6 +51,8 @@ def fake_winget_export(path, excluded_ids=()):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    # Nenhum teste lê os favoritos reais de quem está rodando
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
     monkeypatch.setattr(main, "DEFAULT_EXPORT_DIR", str(tmp_path / "export"))
     monkeypatch.setattr(main, "DRIVERS_RESERVE", 0)
     monkeypatch.setattr(main, "list_drives", lambda: [])

@@ -65,11 +65,12 @@ Save-Result  # invalida o resultado de uma execução anterior
 foreach ($gem in $plan.gems) {
     $src = ([string]$gem.path).TrimEnd('\')
     $dst = Join-Path $root ('Pastas\' + $gem.gem_id)
-    Write-Host "Copiando $($gem.gem_id)..." -NoNewline
+    $label = if ($gem.name) { [string]$gem.name } else { [string]$gem.gem_id }
+    Write-Host "Copiando $label..." -NoNewline
 
     if (-not (Test-Path -LiteralPath $src)) {
         Write-Host ' origem não existe' -ForegroundColor Yellow
-        $failed += "$($gem.gem_id) (origem não existe)"
+        $failed += "$label (origem não existe)"
         Add-Result $gem.gem_id 'source_missing'
         continue
     }
@@ -82,7 +83,7 @@ foreach ($gem in $plan.gems) {
             Add-Result $gem.gem_id 'ok'
             Write-Host ' ok' -ForegroundColor Green
         } catch {
-            $failed += $gem.gem_id
+            $failed += $label
             Add-Result $gem.gem_id 'failed'
             Write-Host " falhou: $($_.Exception.Message)" -ForegroundColor Red
         }
@@ -91,9 +92,12 @@ foreach ($gem in $plan.gems) {
 
     # /E subpastas, /R:1 /W:1 não trava em arquivo bloqueado, /XJ ignora junções (evita loops)
     $rcArgs = @($src, $dst, '/E', '/COPY:DAT', '/R:1', '/W:1', '/XJ', '/NP', '/NFL', '/NDL', "/LOG+:$log", '/XD') + $excludeDirs
+    # Partes que o usuário desmarcou, ou que são copiadas como item separado
+    $skip = @($gem.exclude | Where-Object { $_ } | ForEach-Object { ([string]$_).TrimEnd('\') })
+    if ($skip.Count -gt 0) { $rcArgs += $skip + @('/XF') + $skip }
     & robocopy @rcArgs | Out-Null
     if ($LASTEXITCODE -ge 8) {
-        $failed += $gem.gem_id
+        $failed += $label
         Add-Result $gem.gem_id 'failed'
         Write-Host " falhou (veja backup.log)" -ForegroundColor Red
     } else {

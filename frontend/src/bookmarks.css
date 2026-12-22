@@ -1,0 +1,150 @@
+/* Favoritos do navegador e lista "Antes de formatar, confira". Usa os tokens de App.css. */
+
+.bookmarks-box,
+.before-format {
+  width: 100%;
+}
+
+.bookmarks-box > p,
+.before-format > p {
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.bookmarks-box h3 {
+  color: var(--accent-blue);
+}
+
+.before-format {
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.before-format h3 {
+  color: var(--accent-amber);
+}
+
+.bookmarks-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.bookmarks-list,
+.before-format-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.bookmarks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bookmarks-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 16px;
+  background: var(--surface-inset);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  border-radius: var(--radius-md);
+}
+
+label.bookmarks-row {
+  cursor: pointer;
+}
+
+label.bookmarks-row:hover {
+  border-color: var(--glass-border-strong);
+}
+
+.bookmarks-row input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--accent-blue-strong);
+  cursor: pointer;
+}
+
+.bookmarks-row > svg {
+  flex-shrink: 0;
+  color: var(--accent-blue);
+}
+
+.bookmarks-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
+.bookmarks-name strong {
+  color: var(--text-primary);
+}
+
+.bookmarks-file {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.bookmarks-count {
+  flex-shrink: 0;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.bookmarks-warning {
+  margin: 8px 16px 0;
+  font-size: 0.88rem;
+  color: var(--accent-amber);
+}
+
+.section.bookmarks-restore {
+  max-height: none;
+}
+
+.bookmarks-steps {
+  margin: 0;
+  padding-left: 24px;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  line-height: 1.7;
+}
+
+.bookmarks-steps kbd {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-inset);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+.before-format-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 16px 24px;
+}
+
+.before-format-list li {
+  display: flex;
+  gap: 12px;
+}
+
+.before-format-list svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--accent-amber);
+}
+
+.before-format-list p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}

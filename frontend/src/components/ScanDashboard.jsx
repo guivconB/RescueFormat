@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Archive, Box, CheckCircle, Code2, DownloadCloud, FileText, Film, Search, Sparkles, Trash2 } from 'lucide-react';
-import { formatSize, friendlyName } from '../lib/format';
+import { Archive, Box, CheckCircle, Code2, DownloadCloud, FileText, Film, KeyRound, Search, Sparkles, Trash2 } from 'lucide-react';
+import { CREDENTIAL_GEMS, formatSize, friendlyName } from '../lib/format';
 import { PathLine } from './PathLine';
 
 const SEARCH_FROM = 6;
@@ -107,7 +107,7 @@ export function ScanDashboard({
   // 1. Ouro Puro (Gems)
   const gq = gemQuery.trim().toLowerCase();
   const visibleGems = gq
-    ? scanData.gems.filter((g) => friendlyName(g.gem_id).toLowerCase().includes(gq) || g.path.toLowerCase().includes(gq))
+    ? scanData.gems.filter((g) => friendlyName(g).toLowerCase().includes(gq) || g.path.toLowerCase().includes(gq))
     : scanData.gems;
   const allGemsSelected = scanData.gems.length > 0 && excludedGems.length === 0;
 
@@ -175,10 +175,16 @@ export function ScanDashboard({
               <li key={g.gem_id} className={`gem-item selectable ${checked ? '' : 'unchecked'}`}>
                 <label className="check-row">
                   <input type="checkbox" checked={checked} onChange={() => onToggleGem(g.gem_id)} />
-                  <strong className="friendly-title-gem">{friendlyName(g.gem_id)}</strong>
+                  <strong className="friendly-title-gem">{friendlyName(g)}</strong>
                   {g.optional && <span className="badge badge-muted" title="Grande e pode ser baixado de novo">opcional</span>}
                   <span className="badge badge-emerald">{formatSize(g.size)}</span>
                 </label>
+                {checked && CREDENTIAL_GEMS.includes(g.gem_id) && (
+                  <p className="credential-note">
+                    <KeyRound size={14} aria-hidden="true" />
+                    Pode levar credenciais de login sem criptografia para o destino. Guarde o backup em local seguro.
+                  </p>
+                )}
                 <PathLine path={g.path} />
               </li>
             );
