@@ -1,6 +1,6 @@
 # Guia de Implementação: RescueFormat v1.1
 
-Plano escrito em 22/12/2026 sobre o commit `5c4d97b` (tag `v1.0.0`). Nada daqui foi implementado ainda.
+Plano escrito em 22/12/2026 sobre o commit `5c4d97b` (tag `v1.0.0`). **As fases A, B e C estão implementadas** na branch `feat/v1.1`.
 
 **Objetivo:** ninguém perder dados por algo que o app deixou de fora sem avisar. O redesign e as features maiores ficam para depois (seção 6).
 
@@ -62,9 +62,9 @@ Rodar `npm audit fix` e repetir `npm run lint` e `npm run build`.
 
 Lê só o primeiro nível do perfil e do disco do Windows. Cada item recebe um grupo:
 
-| Grupo | Exemplo no seu PC | Na tela |
+| Grupo | Exemplo | Na tela |
 |---|---|---|
-| `personal` | `curseforge`, `AutoHotInterception`, `RotacionarMonitor` | **Vem marcado** |
+| `personal` | `curseforge`, `MeusProjetos` | **Vem marcado** |
 | `config` | `.docker`, `.arduinoIDE`, `.config` | Desmarcado, "configuração de programa" |
 | `partial` | `.gemini` (só `antigravity` é salvo) | Desmarcado, "salvo em parte" |
 | `cloud` | `OneDrive` | Desmarcado, "confira se sincronizou" |
@@ -137,13 +137,16 @@ Caixa "Antes de formatar, confira" no painel de exportação e no guia offline:
 ## 4. Fase D: fechamento
 1. Atualizar `AGENTS.md` (listagem do primeiro nível do `C:`, `included_extras` só com IDs, `UncoveredPanel`, `bookmarks.py`), `README.md` e o roadmap.
 2. No README, trocar "S.M.A.R.T." por "saúde do disco segundo o Windows", que é o que o app consulta.
-3. **Teste de ponta a ponta em máquina virtual:** gerar o backup, restaurar num Windows limpo e conferir. É a prova que falta ao projeto.
-4. Baixar o `.exe` da release e testar numa máquina sem Python nem Node.
-5. Criar a tag `v1.1.0`.
+3. **(Pendente)** **Teste de ponta a ponta em máquina virtual:** gerar o backup, restaurar num Windows limpo e conferir. É a prova que falta ao projeto.
+4. **(Pendente)** Importar os HTML de `Favoritos` num Chrome e num Edge de verdade.
+5. **(Pendente)** Baixar o `.exe` da release e testar numa máquina sem Python nem Node.
+6. **(Pendente)** Criar a tag `v1.1.0`, depois do merge na `main`.
 
 ---
 
 ## 5. Decisões para você
+As três primeiras seguiram a recomendação. A D4 continua em aberto.
+
 - **D1: pastas pessoais desconhecidas vêm marcadas?** Recomendo **sim**. Copiar algo a mais custa espaço; esquecer custa o dado.
 - **D2: a pasta `.claude` vem marcada?** Recomendo **sim, com aviso**: ela pode conter credenciais de login, que iriam sem criptografia para o pen drive. A `.ssh`, que já é salva hoje, merece o mesmo aviso.
 - **D3: bloquear o backup no disco do Windows?** Recomendo **não bloquear**, só negar o selo de pronto. Serve para quem vai copiar a pasta depois.

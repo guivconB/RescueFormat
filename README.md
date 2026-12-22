@@ -5,7 +5,9 @@ RescueFormat ajuda a cuidar do PC em três situações: **só limpar** (liberar 
 > Funciona apenas no **Windows 10/11**.
 
 ### 🌟 Features Avançadas
-- **Monitor de Saúde de Disco (S.M.A.R.T):** Avisa se o seu HD está morrendo fisicamente antes de você tentar formatar em vão.
+- **Saúde do disco:** Mostra se o Windows aponta problema físico em algum disco antes de você formatar em vão.
+- **O que ficou de fora:** Lista pastas do seu perfil e da raiz do disco que o backup não levaria sozinho, para você decidir antes de perder algo.
+- **Favoritos do Chrome e do Edge:** Salva os favoritos de todos os perfis em arquivos que qualquer navegador importa.
 - **Extrator de Wi-Fi:** Captura e revela todas as senhas de Wi-Fi que seu PC já conectou.
 - **Auto-Backup de Drivers:** Exporta todos os drivers nativos da sua placa-mãe via DISM.
 - **Backup e restauração em um clique:** Gera scripts que copiam as pastas escolhidas (robocopy), exportam drivers e, no PC formatado, devolvem tudo ao lugar e reinstalam os programas via `winget`.
@@ -57,24 +59,27 @@ Ao abrir a interface no navegador (`http://localhost:5173`), escolha **Preparar 
 - 🟢 **Ouro Encontrado (Gems):** Pastas vitais de desenvolvimento (`.vscode`, `antigravity`, etc).
 - 🔵 **Arquivos Pesados:** Tudo acima de 100MB no seu PC.
 - 💻 **Programas Instalados:** Tudo o que consta no Registro do Windows.
+- 📂 **O que ficou de fora:** Pastas que o app não reconhece. As suas pastas pessoais já vêm marcadas; configurações, nuvem e itens da raiz do disco vêm desmarcados.
 
 Revise e **desmarque** o que não quiser levar (pastas grandes como o Android SDK já vêm desmarcadas). Os programas aparecem em duas listas: os que o winget reinstala sozinho e os que você precisa baixar à mão.
 
 No final da página:
 1. Escolha uma senha para proteger as senhas de Wi-Fi e a chave do Windows (opcional).
 2. Escolha **onde gravar** o backup (pen drive, HD externo ou a pasta do projeto). O app confere se há espaço.
-3. Clique em **"Gerar Scripts de Backup e Restauração"**.
+3. Confira os perfis de **favoritos** e a lista **"Antes de formatar, confira"** (senhas do navegador **não** entram no backup).
+4. Clique em **"Gerar Scripts de Backup e Restauração"**.
 
 A pasta escolhida (`RescueFormat_Backup` no pen drive, ou `Arquivos_de_Backup_Gerados` no projeto) recebe:
 - `Format_Master_Plan.json` (a memória do sistema)
 - `Segredos.enc` (senhas de Wi-Fi e chave do Windows, criptografadas)
 - `programas.json` (lista do winget)
+- `Favoritos\` (um arquivo HTML por perfil do Chrome e do Edge)
 - `Guia_de_Sobrevivencia.html` → guia visual offline (abre com duplo-clique no navegador, sem Python nem Node, com checklist e abertura local do cofre `Segredos.enc`)
 - `Realizar_Backup.bat` → copia as pastas marcadas para `Pastas\` e exporta os drivers (pede permissão de administrador)
 - `Restaurar_Tudo.bat` → usado no PC formatado
 - `Instalar_Tudo.bat` → só reinstala os programas
 
-Depois de gerar, **dê duplo-clique em `Realizar_Backup.bat`** dentro dessa pasta.
+Depois de gerar, **dê duplo-clique em `Realizar_Backup.bat`** dentro dessa pasta. Quando terminar, clique em **Verificar se o backup terminou**: o app só diz que está pronto para formatar se tudo foi copiado sem erro e o backup está fora do disco do Windows.
 
 ⚠️ **Muito importante:** se gravou na pasta do projeto, copie-a para um HD Externo/Pen Drive antes de formatar!
 
@@ -85,6 +90,8 @@ Abra a pasta do backup e dê **duplo-clique em `Restaurar_Tudo.bat`**. Não prec
 2. Pede a senha do backup e reconecta suas redes Wi-Fi (e mostra a chave do Windows);
 3. Devolve cada pasta para o lugar certo no Windows novo, mesmo que seu nome de usuário mude;
 4. Reinstala os programas pelo winget.
+
+Pastas da raiz do disco (ex.: `C:\MeuPrograma`) e de serviços de nuvem não voltam sozinhas: o script mostra de onde copiar. Os favoritos são importados pelo próprio navegador.
 
 Se quiser o guia visual, abra este projeto, inicie o `Iniciar_RescueFormat.bat` e escolha **"Restaurar após formatar"**. O app procura o backup na pasta do projeto e em todos os pen drives/HDs e mostra:
 * A licença do Windows (e se ela se reativa sozinha) e a chave salva.
@@ -97,6 +104,7 @@ Se quiser o guia visual, abra este projeto, inicie o `Iniciar_RescueFormat.bat` 
 ## 🔒 Segurança e privacidade
 
 - A API só responde a `localhost`, à própria interface e a quem tiver o token de acesso gerado na primeira execução (`.rescueformat_token`).
+- As senhas do navegador nunca são lidas. As pastas `.ssh` e `.claude` podem conter credenciais e são copiadas sem criptografia: guarde o backup em local seguro.
 - Nada do que é gerado (plano, scripts, cofre, cópias das pastas) entra no Git: tudo vai para `Arquivos_de_Backup_Gerados/` ou para o destino escolhido, e esses caminhos estão no `.gitignore`.
 
 ## 🧪 Testes
