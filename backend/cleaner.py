@@ -245,9 +245,11 @@ def find_downloads_installers(downloads: str | None, limit: int = 100) -> dict |
     if not files:
         return None
     files.sort(key=lambda f: f["size"], reverse=True)
+    # Tamanho e quantidade só do que vai mesmo para a Lixeira; `more` diz quantos ficaram para depois
+    listed = files[:limit]
     return {"id": "downloads_installers", "group": "pessoal", "risk": "review", "action": "trash",
-            "paths": [f["path"] for f in files[:limit]], "size": sum(f["size"] for f in files),
-            "files": len(files), "details": {"files": files[:limit]}}
+            "paths": [f["path"] for f in listed], "size": sum(f["size"] for f in listed),
+            "files": len(listed), "details": {"files": listed, "more": len(files) - len(listed)}}
 
 
 _NODE_SKIP = {"AppData", "node_modules", "$RECYCLE.BIN", "System Volume Information", "Arquivos_de_Backup_Gerados",

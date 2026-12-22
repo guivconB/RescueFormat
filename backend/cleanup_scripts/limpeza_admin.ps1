@@ -23,7 +23,8 @@ function Limpar-Conteudo([string]$Alvo, [int]$HorasMinimas = 0) {
         foreach ($item in @(Get-ChildItem -LiteralPath $atual -Force -ErrorAction SilentlyContinue)) {
             if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
             if ($item.PSIsContainer) { $pilha.Push($item.FullName); continue }
-            if ($item.LastWriteTime -gt $limite) { continue }
+            # A criação também conta: um arquivo recém-extraído pode trazer a data antiga do pacote
+            if ($item.LastWriteTime -gt $limite -or $item.CreationTime -gt $limite) { continue }
             try {
                 $tamanho = $item.Length
                 Remove-Item -LiteralPath $item.FullName -Force -ErrorAction Stop

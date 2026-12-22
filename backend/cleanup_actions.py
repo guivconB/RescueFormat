@@ -77,8 +77,16 @@ def _is_reparse(path: str) -> bool:
 
 # --- Ações ----------------------------------------------------------------------
 
+def _is_recent(st: os.stat_result, now: float, min_age: float) -> bool:
+    """Mexido ou criado há menos de min_age. A criação também conta: um arquivo que um instalador
+    acabou de extrair pode trazer a data de modificação antiga de dentro do pacote."""
+    created = getattr(st, "st_birthtime", st.st_ctime)  # antes do Python 3.12, st_ctime é a criação no Windows
+    return now - max(st.st_mtime, created) < min_age
+
+
 def clean_contents(root: str, min_age: float = 0, now: float | None = None) -> dict:
-    """Apaga os arquivos dentro de root (root fica), sem entrar em links, e depois as pastas vazias."""
+    """Apaga os arquivos dentro de root (root fica), sem entrar em links, e depois as pastas vazias.
+    Com min_age, arquivos e pastas recentes ficam."""
     now = now or time.time()
     freed = removed = skipped = 0
     dirs, stack = [], [root]
@@ -96,9 +104,10 @@ def clean_contents(root: str, min_age: float = 0, now: float | None = None) -> d
                     continue
                 if entry.is_dir(follow_symlinks=False):
                     stack.append(entry.path)
-                    dirs.append(entry.path)
+                    if not (min_age and _is_recent(st, now, min_age)):
+                        dirs.append(entry.path)
                     continue
-                if min_age and now - st.st_mtime < min_age:
+                if min_age and _is_recent(st, now, min_age):
                     skipped += 1
                     continue
                 if st.st_file_attributes & 1:  # somente leitura

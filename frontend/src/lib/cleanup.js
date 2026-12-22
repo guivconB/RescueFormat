@@ -73,6 +73,8 @@ export function itemDescription(item) {
     case 'node_modules': return `Projeto parado há ${d.age_days} dias. "npm install" traz as dependências de volta. Vai para a Lixeira.`;
     case 'steam_game': return 'Instalado no disco do Windows. Dá para mover sem baixar de novo.';
     case 'move_folder': return 'Pasta grande no disco do Windows.';
+    case 'downloads_installers': return ITEMS.downloads_installers[1]
+      + (d.more > 0 ? ` Esta limpeza leva os ${d.files.length} maiores; para os outros ${d.more}, analise de novo depois.` : '');
     default: return (ITEMS[item.id] || [null, ''])[1];
   }
 }

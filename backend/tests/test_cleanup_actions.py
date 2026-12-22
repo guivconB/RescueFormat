@@ -97,11 +97,24 @@ def test_clean_contents_keeps_root_and_junction_target(profile):
 
 def test_clean_contents_min_age_skips_recent(profile):
     temp = profile["TEMP"]
-    _write(os.path.join(temp, "velho.tmp"), 100, age_days=3)
+    later = time.time() + 3 * 86400  # o teste roda "daqui a três dias": não dá para criar arquivo no passado
+    _write(os.path.join(temp, "velho.tmp"), 100)
+    os.makedirs(os.path.join(temp, "pasta velha"))
     _write(os.path.join(temp, "novo.tmp"), 100)
-    result = actions.clean_contents(temp, min_age=actions.TEMP_MIN_AGE)
+    os.utime(os.path.join(temp, "novo.tmp"), (later, later))
+    result = actions.clean_contents(temp, min_age=actions.TEMP_MIN_AGE, now=later)
     assert result == {"freed": 100, "removed": 1, "skipped": 1}
-    assert os.path.exists(os.path.join(temp, "novo.tmp"))
+    assert os.listdir(temp) == ["novo.tmp"]
+
+
+def test_clean_contents_min_age_protects_running_installer(profile):
+    temp = profile["TEMP"]
+    os.makedirs(os.path.join(temp, "instalador", "vazia por enquanto"))
+    # Extraído agora, com a data que o arquivo tinha dentro do pacote
+    _write(os.path.join(temp, "instalador", "setup.dll"), 100, age_days=400)
+    result = actions.clean_contents(temp, min_age=actions.TEMP_MIN_AGE)
+    assert result == {"freed": 0, "removed": 0, "skipped": 1}
+    assert sorted(os.listdir(os.path.join(temp, "instalador"))) == ["setup.dll", "vazia por enquanto"]
 
 
 def test_clean_contents_skips_locked_file(profile):

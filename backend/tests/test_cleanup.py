@@ -105,6 +105,14 @@ def test_downloads_installers_only_top_level_and_case_insensitive(tmp_path):
     assert [f["name"] for f in item["details"]["files"]] == ["Setup.EXE", "jogo.zip"]
 
 
+def test_downloads_installers_counts_only_what_will_be_removed(tmp_path):
+    for i in range(5):
+        _write(str(tmp_path / f"{i}.exe"), 100 + i)
+    item = cleaner.find_downloads_installers(str(tmp_path), limit=3)
+    assert len(item["paths"]) == item["files"] == 3
+    assert item["size"] == 104 + 103 + 102 and item["details"]["more"] == 2
+
+
 def test_downloads_without_installers_returns_none(tmp_path):
     _write(str(tmp_path / "foto.jpg"), 10)
     assert cleaner.find_downloads_installers(str(tmp_path)) is None
