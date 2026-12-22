@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, FolderOpen, HardDriveDownload, Lock, Save, ShieldCheck, XCircle } from 'lucide-react';
 import { formatSize, friendlyName, MIN_PASSWORD_LENGTH } from '../lib/format';
 import { exportPlan, openBackupFolder, verifyBackup } from '../services/api';
+import { BeforeFormatChecklist } from './BeforeFormatChecklist';
+import { BookmarksPanel } from './BookmarksPanel';
 import { useToast } from './Toast';
 
 const PROBLEM_TEXT = {
@@ -19,6 +21,9 @@ export function ExportPanel({
   neededSpace,
   excludedGems,
   excludedPackages,
+  bookmarks,
+  excludedBookmarks,
+  onToggleBookmark,
   onExportSuccess,
   onVerified,
 }) {
@@ -61,6 +66,7 @@ export function ExportPanel({
         destination,
         excluded_gems: excludedGems,
         excluded_packages: excludedPackages,
+        excluded_bookmarks: excludedBookmarks,
       });
       setResult({ ok: true, message: payload.message });
       setVerification(null);
@@ -190,6 +196,8 @@ export function ExportPanel({
         </div>
       </div>
 
+      <BookmarksPanel bookmarks={bookmarks} excluded={excludedBookmarks} onToggle={onToggleBookmark} />
+
       <button
         type="submit"
         className="btn-success"
@@ -263,6 +271,8 @@ export function ExportPanel({
           )}
         </div>
       )}
+
+      <BeforeFormatChecklist />
     </form>
   );
 }

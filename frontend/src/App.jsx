@@ -21,6 +21,7 @@ function App() {
     isVerified: false,
     excludedGems: [],
     excludedPackages: [],
+    excludedBookmarks: [],
     drives: [],
     driversReserve: 0,
     destination: 'project',
