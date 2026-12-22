@@ -100,6 +100,8 @@ class ExportRequest(BaseModel):
     # "project" (pasta do projeto) ou a raiz de uma unidade listada em /api/drives, ex.: "E:\\"
     destination: str = Field("project", max_length=16)
     excluded_gems: list[str] = Field(default_factory=list, max_length=500)
+    # Itens de "O que ficou de fora" que o usuário quer levar. Só IDs: os caminhos vêm de _last_scan.
+    included_extras: list[str] = Field(default_factory=list, max_length=500)
     excluded_packages: list[str] = Field(default_factory=list, max_length=5000)
 
 
@@ -155,7 +157,7 @@ def start_scan_directory(req: ScanRequest):
         _last_scan = data
         return data
 
-    started = _scan_job.start(7, "Iniciando varredura do sistema...", worker)
+    started = _scan_job.start(scanner.SCAN_STEPS, "Iniciando varredura do sistema...", worker)
     return {"status": "started" if started else "running"}
 
 
@@ -206,6 +208,39 @@ def _copy_scripts(export_dir: str) -> None:
             f.write(text.replace("\r\n", "\n"))
 
 
+def _select_extras(scan: dict, ids: list[str]) -> list[dict]:
+    """Troca os IDs enviados pelo navegador pelos itens achados na última varredura."""
+    available = {e["gem_id"]: e for e in scan.get("uncovered") or [] if e["group"] in scanner.SELECTABLE_GROUPS}
+    wanted = list(dict.fromkeys(ids))  # sem repetidos, na mesma ordem
+    if any(i not in available for i in wanted):
+        raise HTTPException(400, "Item extra desconhecido. Refaça a varredura e escolha de novo.")
+    return [available[i] for i in wanted]
+
+
+def _not_included(scan: dict, excluded_gems: set, extras: list[dict]) -> list[dict]:
+    """O que não vai para o backup: gems desmarcadas e itens fora da lista que não foram escolhidos."""
+    chosen = {e["gem_id"] for e in extras}
+    items = []
+    for gem in scan.get("gems", []):
+        if gem["gem_id"] not in excluded_gems:
+            continue
+        item = {"name": offline_guide.gem_name(gem), "path": gem["path"], "size": gem.get("size", 0),
+                "group": "unselected"}
+        parent = next((e for e in extras if gem["path"] in e.get("exclude", ())), None)
+        if parent:  # a pasta de fora vai para o backup, mas sem esta parte
+            item["inside"] = parent["name"]
+        items.append(item)
+    items += [{k: e[k] for k in ("name", "path", "size", "group")}
+              for e in scan.get("uncovered") or [] if e["gem_id"] not in chosen]
+    return sorted(items, key=lambda i: i["size"], reverse=True)
+
+
+def _already_copied(export_dir: str, gems: list[dict]) -> int:
+    """Quanto desta seleção já está no destino. Cópias antigas de itens que saíram da
+    lista continuam ocupando espaço, então não entram na conta."""
+    return sum(min(g.get("size", 0), folder_size(os.path.join(export_dir, "Pastas", g["gem_id"]))) for g in gems)
+
+
 @app.post("/api/export")
 def export_plan(req: ExportRequest):
     """Grava o plano, o cofre de senhas, a lista do winget e os scripts de backup e restauração."""
@@ -222,9 +257,9 @@ def export_plan(req: ExportRequest):
     export_dir = destination["path"]
 
     excluded_gems = set(req.excluded_gems)
-    gems = [g for g in _last_scan.get("gems", []) if g["gem_id"] not in excluded_gems]
-    already_copied = folder_size(os.path.join(export_dir, "Pastas")) if os.path.isdir(export_dir) else 0
-    needed = sum(g.get("size", 0) for g in gems) + DRIVERS_RESERVE - already_copied
+    gems = scanner.merge_extras(_last_scan.get("gems", []), excluded_gems,
+                                _select_extras(_last_scan, req.included_extras))
+    needed = sum(g.get("size", 0) for g in gems) + DRIVERS_RESERVE - _already_copied(export_dir, gems)
     if needed > destination["free"]:
         raise HTTPException(400, f"Espaço insuficiente em {destination['label']}: precisa de "
                                  f"{needed / 1024**3:.1f} GB e há {destination['free'] / 1024**3:.1f} GB livres. "
@@ -236,9 +271,10 @@ def export_plan(req: ExportRequest):
     has_secret_content = bool(secrets_data["windows_key"] or secrets_data["wifi_passwords"])
     save_secrets = bool(password) and has_secret_content
 
-    plan = {k: v for k, v in _last_scan.items() if k not in ("windows_key", "wifi_passwords")}
+    plan = {k: v for k, v in _last_scan.items() if k not in ("windows_key", "wifi_passwords", "uncovered")}
     plan.update({
         "gems": gems,
+        "not_included": _not_included(_last_scan, excluded_gems, gems),
         "apps": {"auto": [p for p in apps["auto"] if p["id"] not in excluded_packages], "manual": apps["manual"]},
         "has_secrets": save_secrets,
         # Liga o resultado do backup.ps1 a esta exportação: um resultado antigo não vale.
@@ -397,7 +433,10 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         if status == "ok" and not os.path.isdir(os.path.join(export_dir, "Pastas", gid)):
             status = "not_found"
         if status != "ok":
-            problems.append({"gem_id": gid, "reason": status})
+            problem = {"gem_id": gid, "reason": status}
+            if g.get("name"):  # item extra: o ID não diz nada ao usuário
+                problem["name"] = g["name"]
+            problems.append(problem)
     missing_gems = [p["gem_id"] for p in problems]
     copied_gems = len(gems) - len(problems)
 

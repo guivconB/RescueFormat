@@ -9,6 +9,7 @@ import json
 
 FRIENDLY_NAMES = {
     "antigravity": "Config. Antigravity",
+    "claude_code": "Config. Claude Code",
     "ssh": "Chaves SSH",
     "gitconfig": "Configuração do Git",
     "android_emulator": "Máquina Virtual Android",
@@ -56,6 +57,7 @@ RESTORE_TUTORIALS = {
     "pasta_videos": "Abra a pasta Vídeos do Windows novo e cole o conteúdo do backup.",
     "pasta_music": "Abra a pasta Músicas do Windows novo e cole o conteúdo do backup.",
     "pasta_downloads": "Abra a pasta Downloads do Windows novo e cole o conteúdo do backup.",
+    "claude_code": r"Cole a pasta .claude em %USERPROFILE% antes de abrir o Claude Code. Se ele pedir, entre na sua conta de novo.",
     "ssh": r"Cole a pasta .ssh em %USERPROFILE%. Suas chaves voltam a funcionar no Git e em servidores.",
     "gitconfig": r"Cole o arquivo .gitconfig em %USERPROFILE% (nome, e-mail e preferências do Git).",
     "chrome_bookmarks": r"Com o Chrome fechado, cole o arquivo Bookmarks em %LOCALAPPDATA%\Google\Chrome\User Data\Default.",
@@ -67,6 +69,51 @@ RESTORE_TUTORIALS = {
 }
 
 DEFAULT_TUTORIAL = "Copie a pasta do seu backup e cole no caminho exato indicado abaixo no novo computador."
+
+FILE_TUTORIAL = "Copie o arquivo que está na pasta do backup indicada acima e cole no caminho abaixo."
+# Itens de "O que ficou de fora" que o usuário escolheu levar
+GROUP_TUTORIALS = {
+    "cloud": "Entre primeiro na conta do serviço de nuvem e espere sincronizar. Depois copie do backup só o que faltar, "
+             "para não trocar arquivos novos por versões antigas.",
+    "system_root": "Esta pasta ficava na raiz do disco e não volta sozinha. Copie à mão para o caminho abaixo. "
+                   "Se for um programa ou jogo, talvez seja preciso instalar de novo.",
+}
+
+# Grupos de `not_included`, com o motivo mostrado no guia
+NOT_INCLUDED_REASONS = {
+    "unselected": "Desmarcado na lista de pastas",
+    "personal": "Pasta ou arquivo do seu perfil",
+    "config": "Configuração de programa",
+    "partial": "Salvo em parte: só o que o app reconhece foi para o backup",
+    "cloud": "Nuvem ou celular vinculado: confira se os arquivos estão lá",
+    "system_root": "Ficava na raiz do disco do Windows",
+    "rebuildable": "Cache que os programas recriam sozinhos",
+}
+
+
+def gem_name(gem: dict) -> str:
+    """Nome para mostrar ao usuário: o do próprio item (extras) ou o nome amigável do ID."""
+    gid = gem.get("gem_id") or ""
+    return gem.get("name") or FRIENDLY_NAMES.get(gid, gid.upper())
+
+
+def _tutorial(gem: dict) -> str:
+    gid = gem.get("gem_id") or ""
+    if gid in RESTORE_TUTORIALS:
+        return RESTORE_TUTORIALS[gid]
+    return GROUP_TUTORIALS.get(gem.get("group")) or (
+        FILE_TUTORIAL if gem.get("kind") == "file" else DEFAULT_TUTORIAL)
+
+
+def _not_included(plan: dict) -> list[dict]:
+    items = []
+    for item in plan.get("not_included") or []:
+        reason = NOT_INCLUDED_REASONS.get(item.get("group"), "")
+        if item.get("inside"):
+            reason = f'{reason}. Ficou de fora mesmo com "{item["inside"]}" no backup'
+        items.append({"name": item.get("name") or "", "path": item.get("path") or "",
+                      "size": item.get("size") or 0, "reason": reason})
+    return items
 
 
 def _safe_json(data: dict) -> str:
@@ -107,9 +154,9 @@ def _sanitize_plan(plan: dict) -> dict:
         gid = g.get("gem_id") or ""
         gems.append({
             "gem_id": gid,
-            "name": FRIENDLY_NAMES.get(gid, gid.upper()),
+            "name": gem_name(g),
             "size": g.get("size") or 0,
-            "tutorial": RESTORE_TUTORIALS.get(gid, DEFAULT_TUTORIAL),
+            "tutorial": _tutorial(g),
             "target": _restore_target(g),
         })
     return {
@@ -118,6 +165,7 @@ def _sanitize_plan(plan: dict) -> dict:
         "has_secrets": bool(plan.get("has_secrets")),
         "license_text": _license_text(plan.get("windows_license")),
         "gems": gems,
+        "not_included": _not_included(plan),
         "apps": {
             "auto": [{"id": p.get("id", ""), "name": p.get("name", "")} for p in apps.get("auto") or []],
             "manual": [str(name) for name in apps.get("manual") or []],
@@ -262,6 +310,15 @@ _TEMPLATE = r"""<!doctype html>
       <div class="grid" id="gems-grid"></div>
     </section>
 
+    <section class="card hidden" id="missing-section">
+      <h2>
+        <span>Não foi salvo neste backup</span>
+        <span class="badge" id="missing-count"></span>
+      </h2>
+      <p class="desc">Estes itens existiam no PC e ficaram de fora. Da pasta <code>AppData</code>, só os programas reconhecidos foram salvos. Outras contas do Windows não foram verificadas.</p>
+      <ul class="list" id="missing-list"></ul>
+    </section>
+
     <section class="card hidden" id="manual-section">
       <h2>
         <span>Programas para baixar manualmente</span>
@@ -373,6 +430,21 @@ _TEMPLATE = r"""<!doctype html>
       gemsGrid.append(box);
     });
     updateProgress();
+
+    // O que ficou de fora
+    const missing = plan.not_included || [];
+    if (missing.length > 0) {
+      document.getElementById('missing-section').classList.remove('hidden');
+      document.getElementById('missing-count').textContent = missing.length + (missing.length === 1 ? ' item' : ' itens');
+      const missList = document.getElementById('missing-list');
+      missing.forEach((m) => {
+        const li = el('li');
+        const info = el('div');
+        info.append(el('strong', '', m.name), el('p', 'small', m.reason), el('code', '', m.path));
+        li.append(info, el('span', 'badge', fmtSize(m.size)));
+        missList.append(li);
+      });
+    }
 
     // Programas manuais
     const manual = plan.apps.manual || [];
