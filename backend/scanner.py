@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -26,6 +27,7 @@ COPY_EXCLUDE_DIRS = ["node_modules", ".cache", "__pycache__", ".venv", "venv",
 # Opcionais vêm desmarcados: são grandes e podem ser baixados de novo.
 HIDDEN_GEMS = {
     "antigravity": (r".gemini\antigravity", "dir", False),
+    "claude_code": (r".claude", "dir", False),
     "ssh": (r".ssh", "dir", False),
     "gitconfig": (r".gitconfig", "file", False),
     "vscode": (r".vscode", "dir", False),
@@ -41,6 +43,35 @@ HIDDEN_GEMS = {
     "android_emulator": (r".android", "dir", True),
     "android_sdk": (r"AppData\Local\Android", "dir", True),
     "start_menu": (r"AppData\Roaming\Microsoft\Windows\Start Menu", "dir", True),
+}
+
+# --- "O que ficou de fora" (find_uncovered) ---
+# Cada item não reconhecido cai num grupo; "rebuildable" só informa, não vai para o backup.
+SELECTABLE_GROUPS = {"personal", "config", "partial", "cloud", "system_root"}
+
+# Pastas do perfil que os programas (ou o Windows) recriam sozinhos.
+REBUILDABLE_NAMES = {
+    ".cache", ".dartserver", ".dotnet", ".electron-gyp", ".expo", ".gradle", ".javacpp", ".konan", ".matplotlib",
+    ".node-gyp", ".npm", ".nuget", ".pnpm-store", ".pub-cache", ".skiko", ".templateengine",
+    "__pycache__", "node_modules", "links", "searches",
+}
+# Se um destes existir dentro da pasta, ela guarda configuração do usuário e deixa de ser só cache.
+KEEP_MARKERS = {".gradle": ("gradle.properties", "init.gradle", "init.gradle.kts", "init.d")}
+
+# "CrossDevice" é o celular vinculado ao Windows: os arquivos estão no aparelho, não no PC.
+CLOUD_PREFIXES = ("crossdevice", "onedrive", "dropbox", "google drive", "meu drive", "my drive", "iclouddrive", "megasync")
+CLOUD_ENV_VARS = ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")
+
+# Arquivos que o próprio Windows cria nas pastas
+SYSTEM_FILES = {"desktop.ini", "thumbs.db"}
+# Primeiro nível do disco do Windows: pastas e arquivos do próprio sistema.
+# Nomes que começam com "$" também são pulados.
+SYSTEM_ROOT_SKIP = {
+    "windows", "windows.old", "program files", "program files (x86)", "program files (arm)", "programdata",
+    "users", "documents and settings", "recovery", "system volume information", "perflogs", "config.msi",
+    "msocache", "boot", "efi", "esd", "onedrivetemp",
+    "bootmgr", "bootnxt", "boot.ini", "ntldr", "ntdetect.com", "autoexec.bat", "config.sys", "io.sys", "msdos.sys",
+    "pagefile.sys", "hiberfil.sys", "swapfile.sys", "dumpstack.log", "dumpstack.log.tmp", ".gamingroot",
 }
 
 # Pastas padrão do Windows: nome do valor no Registro (User Shell Folders) e nome padrão.
@@ -336,11 +367,38 @@ def _relative_to(path: str, home: str) -> str | None:
     return None
 
 
-def folder_size(path: str, exclude_names=COPY_EXCLUDE_DIRS) -> int:
-    """Soma o tamanho dos arquivos, pulando as mesmas pastas que o backup pula."""
+def _path_key(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+# Reparse points de arquivos na nuvem (OneDrive e parecidos): IO_REPARSE_TAG_CLOUD, CLOUD_1 ... CLOUD_F
+_CLOUD_TAG_MASK, _CLOUD_TAG = 0xFFFF0FFF, 0x9000001A
+
+
+def _has_cloud_tag(entry: os.DirEntry) -> bool:
+    try:
+        tag = getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0)
+    except OSError:
+        return False
+    return tag & _CLOUD_TAG_MASK == _CLOUD_TAG
+
+
+def _is_link_dir(entry: os.DirEntry) -> bool:
+    """Symlink ou junction, que o robocopy /XJ também não atravessa. Uma pasta do OneDrive é
+    reparse point, mas guarda dados de verdade e é copiada, então precisa entrar na conta."""
+    return is_reparse_dir(entry) and not _has_cloud_tag(entry)
+
+
+def folder_size(path: str, exclude_names=COPY_EXCLUDE_DIRS, exclude_paths=()) -> int:
+    """Soma o tamanho dos arquivos, pulando as mesmas pastas que o backup pula e os
+    caminhos de `exclude_paths`. Só lê metadados: não baixa arquivos que estão só na nuvem."""
     if os.path.isfile(path):
-        return os.path.getsize(path)
-    exclude = set(exclude_names)
+        try:
+            return os.path.getsize(path)
+        except OSError:
+            return 0
+    exclude = {name.lower() for name in exclude_names}
+    skip = {_path_key(p) for p in exclude_paths}
     total, stack = 0, [path]
     while stack:
         try:
@@ -349,8 +407,10 @@ def folder_size(path: str, exclude_names=COPY_EXCLUDE_DIRS) -> int:
                     try:
                         if entry.is_symlink():
                             continue
+                        if skip and _path_key(entry.path) in skip:
+                            continue
                         if entry.is_dir(follow_symlinks=False):
-                            if not is_reparse_dir(entry) and entry.name not in exclude:
+                            if entry.name.lower() not in exclude and not _is_link_dir(entry):
                                 stack.append(entry.path)
                         elif entry.is_file(follow_symlinks=False):
                             total += entry.stat(follow_symlinks=False).st_size
@@ -394,7 +454,150 @@ def find_gems(home: str, known_folders: dict | None = None, with_sizes: bool = T
     return gems
 
 
+# --- O que ficou de fora --------------------------------------------------------
+
+def extra_id(path: str) -> str:
+    """ID estável entre varreduras e seguro como nome de pasta em Pastas\\<id>."""
+    return "extra_" + hashlib.sha256(_path_key(path).encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def _is_empty_dir(path: str) -> bool:
+    """Sem nada além do desktop.ini. Pasta sem permissão de leitura não conta como vazia."""
+    try:
+        with os.scandir(path) as it:
+            return all(entry.name.lower() in SYSTEM_FILES for entry in it)
+    except OSError:
+        return False
+
+
+def _is_cloud(path: str) -> bool:
+    """Pasta de nuvem conhecida, ou com itens que o Windows marca como sincronizados."""
+    synced = {_path_key(os.environ[v]) for v in CLOUD_ENV_VARS if os.environ.get(v)}
+    if _path_key(path) in synced or os.path.basename(path).lower().startswith(CLOUD_PREFIXES):
+        return True
+    try:
+        with os.scandir(path) as it:
+            return any(_has_cloud_tag(entry) for entry in it)
+    except OSError:
+        return False
+
+
+def _uncovered_group(path: str, kind: str, in_home: bool, has_gem: bool) -> str:
+    name = os.path.basename(path).lower()
+    if kind == "dir":
+        if _is_cloud(path):
+            return "cloud"
+        if has_gem and in_home:
+            return "partial"
+        if name in REBUILDABLE_NAMES and not any(
+                os.path.exists(os.path.join(path, marker)) for marker in KEEP_MARKERS.get(name, ())):
+            return "rebuildable"
+    if not in_home:
+        return "system_root"
+    if name.startswith(".") or (kind == "file" and name.endswith((".log", ".tmp", ".dmp"))):
+        return "config"
+    return "personal"
+
+
+def _first_level(root: str, skip) -> list[tuple[str, str]]:
+    """(caminho, tipo) do primeiro nível, sem links nem itens recusados por `skip`."""
+    items = []
+    try:
+        with os.scandir(root) as it:
+            for entry in it:
+                try:
+                    if skip(entry.name.lower()) or entry.is_symlink():
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        if not _is_link_dir(entry):
+                            items.append((entry.path, "dir"))
+                    elif entry.is_file(follow_symlinks=False):
+                        items.append((entry.path, "file"))
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return items
+
+
+def find_uncovered(home: str, gems: list[dict], system_root: str | None = None) -> list[dict]:
+    """O que existe no primeiro nível do perfil e do disco do Windows e que o backup não
+    leva sozinho. `size` conta só o que está fora das gems: assim, somar gems e extras
+    escolhidos nunca conta o mesmo arquivo duas vezes."""
+    if system_root is None:
+        system_root = os.environ.get("SystemDrive", "C:") + "\\"
+    backup_names = {"arquivos_de_backup_gerados", "rescueformat_backup"}
+
+    def skip_home(name: str) -> bool:
+        return name == "appdata" or name.startswith("ntuser") or name in SYSTEM_FILES or name in backup_names
+
+    def skip_root(name: str) -> bool:
+        return name.startswith("$") or name in SYSTEM_ROOT_SKIP or name in SYSTEM_FILES or name in backup_names
+
+    candidates = [(path, kind, True) for path, kind in _first_level(home, skip_home)]
+    candidates += [(path, kind, False) for path, kind in _first_level(system_root, skip_root)]
+
+    found, inner_gems = [], []
+    home_key = _path_key(home)
+    for path, kind, in_home in candidates:
+        if _path_key(path) == home_key or _is_inside(home, path):  # perfil fora de C:\Users
+            continue
+        if any(_path_key(path) == _path_key(g["path"]) or (g["kind"] == "dir" and _is_inside(path, g["path"]))
+               for g in gems):
+            continue
+        if kind == "dir" and _is_empty_dir(path):
+            continue
+        inner = [g["path"] for g in gems if kind == "dir" and _is_inside(g["path"], path)]
+        group = _uncovered_group(path, kind, in_home, bool(inner))
+        found.append({
+            "gem_id": extra_id(path),
+            "name": os.path.basename(path),
+            "path": path,
+            "kind": kind,
+            # Sem destino automático: na raiz do disco, pode faltar permissão; na nuvem, a cópia
+            # sobrescreveria versões mais novas já sincronizadas. A restauração é manual.
+            "relative": _relative_to(path, home) if in_home and group != "cloud" else None,
+            "group": group,
+        })
+        inner_gems.append(inner)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        sizes = pool.map(lambda item, inner: folder_size(item["path"], exclude_paths=inner), found, inner_gems)
+        for item, size in zip(found, sizes):
+            item["size"] = size
+    found.sort(key=lambda item: item["size"], reverse=True)
+    return found
+
+
+def merge_extras(gems: list[dict], excluded_ids: set, extras: list[dict]) -> list[dict]:
+    """Junta as gems marcadas com os extras escolhidos, sem copiar nada duas vezes.
+
+    Quando um extra contém uma gem:
+    - desmarcada: a gem vai para `exclude` do extra, e o backup.ps1 não a copia;
+    - marcada, e o extra volta sozinho para o perfil: a gem sai da lista (vai junto com o extra);
+    - marcada, mas com destino próprio (Documentos dentro do OneDrive, por exemplo): continua
+      como item separado e entra em `exclude`, para ser restaurada no lugar certo.
+    """
+    absorbed, merged = set(), []
+    for extra in extras:
+        item = {**extra, "exclude": []}
+        for gem in gems:
+            if extra["kind"] != "dir" or not _is_inside(gem["path"], extra["path"]):
+                continue
+            goes_along = extra["relative"] and gem["gem_id"] not in KNOWN_FOLDERS
+            if gem["gem_id"] not in excluded_ids and goes_along:
+                absorbed.add(gem["gem_id"])
+                item["size"] += gem.get("size", 0)
+            else:
+                item["exclude"].append(gem["path"])
+        merged.append(item)
+    kept = [g for g in gems if g["gem_id"] not in excluded_ids and g["gem_id"] not in absorbed]
+    return kept + merged
+
+
 # --- Varredura ----------------------------------------------------------------
+
+SCAN_STEPS = 8  # etapas do progresso em fast_scan
 
 CATEGORIES = {
     ".pdf": "documents", ".docx": "documents", ".txt": "documents", ".xlsx": "documents",
@@ -467,7 +670,7 @@ def fast_scan(start_path, max_depth=6, on_progress=None):
     """
     home = os.path.expanduser("~")
     downloads = get_known_folders(home).get("pasta_downloads")
-    total_steps = 7
+    total_steps = SCAN_STEPS
     done_steps = 0
     lock = threading.Lock()
 
@@ -483,9 +686,13 @@ def fast_scan(start_path, max_depth=6, on_progress=None):
                 on_progress(done_steps, total_steps, label)
         return result
 
-    with ThreadPoolExecutor(max_workers=7) as pool:
+    # Só os caminhos (rápido): a lista do que ficou de fora não precisa esperar os tamanhos
+    known_gems = find_gems(home, with_sizes=False)
+
+    with ThreadPoolExecutor(max_workers=SCAN_STEPS) as pool:
         f_walk = pool.submit(tracked, "Arquivos e caches mapeados", walk_files, start_path, max_depth, downloads)
         f_gems = pool.submit(tracked, "Pastas de backup medidas", find_gems, home)
+        f_uncovered = pool.submit(tracked, "Pastas fora do backup listadas", find_uncovered, home, known_gems)
         f_registry = pool.submit(tracked, "Programas do Registro lidos", get_installed_apps)
         f_winget = pool.submit(tracked, "Pacotes do winget consultados", get_winget_packages)
         f_license = pool.submit(tracked, "Licença do Windows verificada", get_windows_license)
@@ -497,6 +704,7 @@ def fast_scan(start_path, max_depth=6, on_progress=None):
         results = {
             **f_walk.result(),
             "gems": f_gems.result(),
+            "uncovered": f_uncovered.result(),
             "installed_apps": registry_apps,
             "apps": classify_apps(registry_apps, f_winget.result()),
             "windows_key": windows_key,
