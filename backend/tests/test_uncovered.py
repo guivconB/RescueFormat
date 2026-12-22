@@ -44,6 +44,7 @@ def test_groups_and_covered_items(pc):
                 "Documents/a.txt", "AppData/Local/Programa/a", "NTUSER.DAT", "ntuser.ini", "desktop.ini",
                 "Contacts/desktop.ini", "Arquivos_de_Backup_Gerados/a"):
         _write(pc.home / rel)
+    _write(pc.home / "vazio.txt", 0)
     for rel in ("flutter/bin/a", "solto.txt", "Windows/a", "Program Files/a", "$Recycle.Bin/a", "pagefile.sys",
                 "RescueFormat_Backup/a"):
         _write(pc.disk / rel)

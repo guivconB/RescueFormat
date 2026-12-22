@@ -9,7 +9,7 @@ const SEARCH_FROM = 8;
 const sizeOf = (items) => items.reduce((sum, i) => sum + (i.size || 0), 0);
 
 // Tamanho 0 pode ser pasta sem permissão de leitura: não afirmar que está vazia
-const sizeText = (item) => (item.size > 0 ? formatSize(item.size) : 'sem tamanho lido');
+const sizeText = (item) => (item.size > 0 ? formatSize(item.size) : 'vazia ou sem acesso');
 
 function UncoveredGroup({ group, items, included, onSetIncluded }) {
   const [query, setQuery] = useState('');

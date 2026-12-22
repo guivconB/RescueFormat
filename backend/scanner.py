@@ -500,7 +500,7 @@ def _uncovered_group(path: str, kind: str, in_home: bool, has_gem: bool) -> str:
 
 
 def _first_level(root: str, skip) -> list[tuple[str, str]]:
-    """(caminho, tipo) do primeiro nível, sem links nem itens recusados por `skip`."""
+    """(caminho, tipo) do primeiro nível, sem links, arquivos vazios nem itens recusados por `skip`."""
     items = []
     try:
         with os.scandir(root) as it:
@@ -511,7 +511,7 @@ def _first_level(root: str, skip) -> list[tuple[str, str]]:
                     if entry.is_dir(follow_symlinks=False):
                         if not _is_link_dir(entry):
                             items.append((entry.path, "dir"))
-                    elif entry.is_file(follow_symlinks=False):
+                    elif entry.is_file(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_size:
                         items.append((entry.path, "file"))
                 except OSError:
                     continue

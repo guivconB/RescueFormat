@@ -106,7 +106,7 @@ export const UNCOVERED_GROUPS = [
   {
     key: 'cloud',
     title: 'Nuvem e celular',
-    hint: 'Confira se tudo já está na nuvem ou no aparelho. Marcar baixa para este PC os arquivos que só existem lá, e a restauração é manual.',
+    hint: 'Confira se tudo já está na nuvem ou no aparelho. Se marcar, o Windows baixa para este PC os arquivos que só existem lá, e a restauração é manual.',
   },
   {
     key: 'system_root',

@@ -2,7 +2,7 @@
 .section.uncovered-panel {
   height: auto;
   max-height: none;
-  scroll-margin-top: 96px;
+  scroll-margin-top: 112px;
 }
 
 .uncovered-panel:focus {
@@ -137,4 +137,11 @@
 
 .skipped-line > svg {
   color: var(--accent-amber);
+}
+
+/* No celular a barra do topo quebra em várias linhas */
+@media (max-width: 640px) {
+  .section.uncovered-panel {
+    scroll-margin-top: 192px;
+  }
 }
