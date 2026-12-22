@@ -1,23 +1,23 @@
 import { AlertTriangle } from 'lucide-react';
-import { DATABASE_EXPORT, formatSize } from '../lib/format';
+import { DATABASE_EXPORT, exportTitle, formatSize } from '../lib/format';
 import { PathLine } from './PathLine';
 
 // A pasta do MySQL, por exemplo, só abre como administrador: não dá para medir
 const sizeText = (item) => (item.size > 0 ? formatSize(item.size) : 'tamanho protegido');
 
-// Bancos de dados achados no disco do Windows. Só informa: o app não copia arquivos de banco.
+// Bancos de dados e distribuições do WSL achados no disco do Windows. Só informa: o app não copia esses arquivos.
 export function DatabaseGroup({ items }) {
   return (
     <section className="uncovered-group database" aria-labelledby="uncovered-database">
       <div className="uncovered-group-head">
         <h3 id="uncovered-database">
           <AlertTriangle size={18} className="icon-inline" aria-hidden="true" />
-          Bancos de dados: exporte antes de formatar
+          {exportTitle(items)}: exporte antes de formatar
         </h3>
         <span className="uncovered-count">{items.length} {items.length === 1 ? 'item' : 'itens'}</span>
       </div>
       <p className="uncovered-hint">
-        O app não copia bancos de dados, porque copiar os arquivos com o banco ligado pode corromper a cópia. Exporte os que você
+        O app não copia estes itens, porque copiar os arquivos enquanto estão em uso pode corromper a cópia. Exporte os que você
         usa para uma pasta marcada no backup, como Documentos, antes de rodar o <code className="inline-code">Realizar_Backup.bat</code>.
       </p>
       <ul className="file-list database-list">
@@ -38,7 +38,7 @@ export function DatabaseGroup({ items }) {
               ) : guide && (
                 <>
                   <p className="database-guide">{guide.text}</p>
-                  {guide.command && <PathLine path={guide.command} label="comando" />}
+                  {guide.command && <PathLine path={guide.command.replaceAll('DISTRO', () => item.distro || 'DISTRO')} label="comando" />}
                 </>
               )}
             </li>

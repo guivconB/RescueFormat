@@ -11,12 +11,21 @@ DRIVE_FIXED = 3
 DRIVE_REMOTE = 4
 
 BACKUP_FOLDER_NAME = "RescueFormat_Backup"
+# FAT32 é o formato de fábrica de muitos pen drives, e nenhum arquivo nele chega a 4 GB
+FAT_MAX_FILE = 4 * 1024**3 - 1
 
 
-def _volume_label(root: str) -> str:
-    buf = ctypes.create_unicode_buffer(261)
-    ok = ctypes.windll.kernel32.GetVolumeInformationW(root, buf, len(buf), None, None, None, None, 0)
-    return buf.value if ok else ""
+def _volume_info(root: str) -> tuple[str, str]:
+    """(nome, sistema de arquivos) da unidade; vazios se o Windows não informar."""
+    label, filesystem = ctypes.create_unicode_buffer(261), ctypes.create_unicode_buffer(261)
+    ok = ctypes.windll.kernel32.GetVolumeInformationW(root, label, len(label), None, None, None,
+                                                      filesystem, len(filesystem))
+    return (label.value, filesystem.value) if ok else ("", "")
+
+
+def max_file_size(root: str) -> int | None:
+    """Maior arquivo que a unidade aceita, ou None se não houver limite que atrapalhe."""
+    return FAT_MAX_FILE if _volume_info(root)[1].upper() in ("FAT", "FAT32") else None
 
 
 # --- Disco físico por trás de cada unidade ---------------------------------------
@@ -112,9 +121,11 @@ def list_drives() -> list[dict]:
             continue
         drives.append({
             "id": root,
-            "label": _volume_label(root) or ("Disco removível" if drive_type == DRIVE_REMOVABLE else "Disco local"),
+            "label": _volume_info(root)[0] or ("Disco removível" if drive_type == DRIVE_REMOVABLE else "Disco local"),
             "path": os.path.join(root, BACKUP_FOLDER_NAME),
             "free": usage.free,
+            "used": usage.used,
+            "max_file": max_file_size(root),
             "removable": drive_type == DRIVE_REMOVABLE,
             "windows_disk": on_windows_disk(root),
         })

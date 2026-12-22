@@ -12,6 +12,7 @@ from pathlib import Path
 import threading
 
 import databases
+from drives import list_drives
 from winutil import decode_output as _decode, is_reparse_dir, powershell_json as _powershell_json, run_cmd as _run
 
 # Diretórios que sabemos que são lixo (pastas pesadas que não precisam de backup)
@@ -47,7 +48,8 @@ HIDDEN_GEMS = {
 }
 
 # --- "O que ficou de fora" (find_uncovered) ---
-# Cada item não reconhecido cai num grupo; "rebuildable" e "database" só informam, não vão para o backup.
+# Cada item não reconhecido cai num grupo. "rebuildable", "database" (bancos e WSL) e "partition" só informam:
+# não vão para o backup.
 SELECTABLE_GROUPS = {"personal", "config", "partial", "cloud", "system_root"}
 
 # Pastas do perfil que os programas (ou o Windows) recriam sozinhos.
@@ -74,6 +76,9 @@ SYSTEM_ROOT_SKIP = {
     "bootmgr", "bootnxt", "boot.ini", "ntldr", "ntdetect.com", "autoexec.bat", "config.sys", "io.sys", "msdos.sys",
     "pagefile.sys", "hiberfil.sys", "swapfile.sys", "dumpstack.log", "dumpstack.log.tmp", ".gamingroot",
 }
+
+# As próprias pastas de backup do RescueFormat, em minúsculas
+BACKUP_NAMES = {"arquivos_de_backup_gerados", "rescueformat_backup"}
 
 # Pastas padrão do Windows: nome do valor no Registro (User Shell Folders) e nome padrão.
 # O Registro aponta o local real, inclusive quando a pasta foi movida para o OneDrive.
@@ -391,16 +396,21 @@ def _is_link_dir(entry: os.DirEntry) -> bool:
 
 
 def folder_size(path: str, exclude_names=COPY_EXCLUDE_DIRS, exclude_paths=()) -> int:
-    """Soma o tamanho dos arquivos, pulando as mesmas pastas que o backup pula e os
+    return folder_stats(path, exclude_names, exclude_paths)[0]
+
+
+def folder_stats(path: str, exclude_names=COPY_EXCLUDE_DIRS, exclude_paths=()) -> tuple[int, int]:
+    """(soma dos arquivos, maior arquivo), pulando as mesmas pastas que o backup pula e os
     caminhos de `exclude_paths`. Só lê metadados: não baixa arquivos que estão só na nuvem."""
     if os.path.isfile(path):
         try:
-            return os.path.getsize(path)
+            size = os.path.getsize(path)
         except OSError:
-            return 0
+            size = 0
+        return size, size
     exclude = {name.lower() for name in exclude_names}
     skip = {_path_key(p) for p in exclude_paths}
-    total, stack = 0, [path]
+    total, largest, stack = 0, 0, [path]
     while stack:
         try:
             with os.scandir(stack.pop()) as it:
@@ -414,12 +424,14 @@ def folder_size(path: str, exclude_names=COPY_EXCLUDE_DIRS, exclude_paths=()) ->
                             if entry.name.lower() not in exclude and not _is_link_dir(entry):
                                 stack.append(entry.path)
                         elif entry.is_file(follow_symlinks=False):
-                            total += entry.stat(follow_symlinks=False).st_size
+                            size = entry.stat(follow_symlinks=False).st_size
+                            total += size
+                            largest = max(largest, size)
                     except OSError:
                         pass
         except OSError:
             pass
-    return total
+    return total, largest
 
 
 def find_gems(home: str, known_folders: dict | None = None, with_sizes: bool = True) -> list[dict]:
@@ -450,8 +462,8 @@ def find_gems(home: str, known_folders: dict | None = None, with_sizes: bool = T
     gems = [g for g in found if not any(_is_inside(g["path"], o["path"]) for o in found if o["kind"] == "dir")]
     if with_sizes:
         with ThreadPoolExecutor(max_workers=8) as pool:
-            for gem, size in zip(gems, pool.map(lambda g: folder_size(g["path"]), gems)):
-                gem["size"] = size
+            for gem, (size, largest) in zip(gems, pool.map(lambda g: folder_stats(g["path"]), gems)):
+                gem.update(size=size, largest=largest)
     return gems
 
 
@@ -527,13 +539,12 @@ def find_uncovered(home: str, gems: list[dict], system_root: str | None = None) 
     escolhidos nunca conta o mesmo arquivo duas vezes."""
     if system_root is None:
         system_root = os.environ.get("SystemDrive", "C:") + "\\"
-    backup_names = {"arquivos_de_backup_gerados", "rescueformat_backup"}
 
     def skip_home(name: str) -> bool:
-        return name == "appdata" or name.startswith("ntuser") or name in SYSTEM_FILES or name in backup_names
+        return name == "appdata" or name.startswith("ntuser") or name in SYSTEM_FILES or name in BACKUP_NAMES
 
     def skip_root(name: str) -> bool:
-        return name.startswith("$") or name in SYSTEM_ROOT_SKIP or name in SYSTEM_FILES or name in backup_names
+        return name.startswith("$") or name in SYSTEM_ROOT_SKIP or name in SYSTEM_FILES or name in BACKUP_NAMES
 
     candidates = [(path, kind, True) for path, kind in _first_level(home, skip_home)]
     candidates += [(path, kind, False) for path, kind in _first_level(system_root, skip_root)]
@@ -563,31 +574,45 @@ def find_uncovered(home: str, gems: list[dict], system_root: str | None = None) 
         inner_gems.append(inner)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        sizes = pool.map(lambda item, inner: folder_size(item["path"], exclude_paths=inner), found, inner_gems)
-        for item, size in zip(found, sizes):
-            item["size"] = size
+        sizes = pool.map(lambda item, inner: folder_stats(item["path"], exclude_paths=inner), found, inner_gems)
+        for item, (size, largest) in zip(found, sizes):
+            item.update(size=size, largest=largest)
     found.sort(key=lambda item: item["size"], reverse=True)
     return found
 
 
 def database_items(listed: list[dict]) -> list[dict]:
-    """Bancos de dados no formato de "O que ficou de fora". Só informam: os arquivos de um banco
-    ligado não podem ser copiados, então o usuário precisa exportar. `listed` são as gems e os
-    itens já encontrados: um banco dentro deles já aparece na tela."""
+    """Bancos de dados e WSL no formato de "O que ficou de fora". Só informam: os arquivos de um
+    banco ligado não podem ser copiados, então o usuário precisa exportar. `listed` são as gems
+    e os itens já encontrados: um banco dentro deles já aparece na tela."""
     items = []
     for db in databases.find_databases():
         path = db["path"]
         if any(_path_key(path) == _path_key(i["path"]) or _is_inside(path, i["path"]) for i in listed):
             continue
-        items.append({"gem_id": extra_id(path), "name": db["name"], "path": path, "kind": "dir", "relative": None,
-                      "size": folder_size(path), "group": "database", "engine": db["engine"], "in_use": db["in_use"]})
+        item = {"gem_id": extra_id(path), "name": db["name"], "path": path, "kind": "dir", "relative": None,
+                "size": folder_size(path), "group": "database", "engine": db["engine"], "in_use": db["in_use"]}
+        if db.get("distro"):
+            item["distro"] = db["distro"]
+        items.append(item)
     return items
 
 
+def partition_items() -> list[dict]:
+    """Outras partições do disco físico do Windows que têm arquivos. Só informam: formatar o C: não
+    mexe nelas, mas apagar todas as partições na instalação do Windows leva tudo junto."""
+    def skip(name: str) -> bool:
+        return name.startswith("$") or name == "system volume information" or name in SYSTEM_FILES or name in BACKUP_NAMES
+
+    return [{"gem_id": extra_id(d["id"]), "name": f"{d['id'][:2]} {d['label']}", "path": d["id"], "kind": "dir",
+             "relative": None, "size": d["used"], "group": "partition"}
+            for d in list_drives() if d["windows_disk"] and _first_level(d["id"], skip)]
+
+
 def list_uncovered(home: str, gems: list[dict]) -> list[dict]:
-    """Tudo o que o app sabe que fica fora do backup: pastas, arquivos e bancos de dados."""
+    """Tudo o que o app sabe que fica fora do backup: pastas, arquivos, bancos, WSL e outras partições."""
     found = find_uncovered(home, gems)
-    return database_items(gems + found) + found
+    return database_items(gems + found) + partition_items() + found
 
 
 def merge_extras(gems: list[dict], excluded_ids: set, extras: list[dict]) -> list[dict]:
@@ -609,6 +634,7 @@ def merge_extras(gems: list[dict], excluded_ids: set, extras: list[dict]) -> lis
             if gem["gem_id"] not in excluded_ids and goes_along:
                 absorbed.add(gem["gem_id"])
                 item["size"] += gem.get("size", 0)
+                item["largest"] = max(item.get("largest", 0), gem.get("largest", 0))
             else:
                 item["exclude"].append(gem["path"])
         merged.append(item)

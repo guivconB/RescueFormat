@@ -35,9 +35,11 @@ jobs:
 
       - name: Validar e compilar frontend
         working-directory: frontend
+        shell: bash  # no pwsh, só a falha do último comando interromperia a release
         run: |
           npm ci
           npm run lint
+          npm test
           npm run build
 
       - name: Gerar RescueFormat.exe

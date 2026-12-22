@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, ArrowDown, Check, HardDrive, HelpCircle, IdCard, Shield, Stethoscope } from 'lucide-react';
-import { formatSize, isInside, licenseText } from '../lib/format';
+import { formatSize, friendlyName, isInside, licenseText } from '../lib/format';
+import { currentSelection, missingFromPackage } from '../lib/selection';
 import { listDrives, scanSystem } from '../services/api';
 import { ExportPanel } from './ExportPanel';
 import { ScanDashboard, ScanSkeleton } from './ScanDashboard';
@@ -26,7 +27,7 @@ function HealthIndicator({ health }) {
   );
 }
 
-function FormatStepper({ hasScan, hasExported, isVerified, copyComplete }) {
+function FormatStepper({ hasScan, hasExported, isStale, isVerified, copyComplete }) {
   const steps = [
     {
       num: 1,
@@ -37,7 +38,9 @@ function FormatStepper({ hasScan, hasExported, isVerified, copyComplete }) {
     {
       num: 2,
       title: 'Gerar pacote no destino',
-      desc: 'Defina a senha do cofre e grave os scripts e o guia offline',
+      desc: isStale
+        ? 'A seleção mudou: gere o pacote de novo'
+        : 'Defina a senha do cofre e grave os scripts e o guia offline',
       state: hasExported ? 'done' : hasScan ? 'active' : 'pending',
     },
     {
@@ -48,7 +51,7 @@ function FormatStepper({ hasScan, hasExported, isVerified, copyComplete }) {
         : copyComplete
           ? 'A cópia terminou, mas falta guardá-la fora do disco do Windows'
           : 'Rode o script gerado e clique em verificar',
-      state: isVerified ? 'done' : hasExported || copyComplete ? 'active' : 'pending',
+      state: isVerified ? 'done' : hasExported ? 'active' : 'pending',
     },
   ];
 
@@ -75,9 +78,8 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(null);
   const {
-    hasExported,
-    isVerified,
-    copyComplete,
+    exported,
+    verification,
     excludedGems,
     excludedPackages,
     excludedBookmarks,
@@ -114,7 +116,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
   const startScan = async () => {
     setIsScanning(true);
     setScanProgress({ done: 0, total: 8, pct: 0, step: 'Iniciando varredura do sistema...' });
-    patch({ hasExported: false, isVerified: false, copyComplete: false });
+    patch({ exported: null, verification: null });
     try {
       const payload = await scanSystem(setScanProgress);
       if (!payload.data || !payload.data.junk) throw new Error('Retorno da API não possui os dados esperados.');
@@ -185,14 +187,22 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
       inside: selectedExtras.find((e) => e.kind === 'dir' && isInside(g.path, e.path)),
     }))
     : [];
-  // Caches que se recriam aparecem na lista, mas não entram na contagem do aviso
+  // Caches que se recriam e outras partições aparecem na lista, mas não entram na contagem do aviso
   const skippedItems = [
-    ...uncovered.filter((e) => e.group !== 'rebuildable' && !includedExtras.includes(e.gem_id)),
+    ...uncovered.filter((e) => !['rebuildable', 'partition'].includes(e.group) && !includedExtras.includes(e.gem_id)),
     ...unselectedGems,
   ];
+  // O selo compara o que está marcado agora com o que entrou no pacote, em vez de lembrar que "já verificou":
+  // assim ele não sobrevive a uma mudança na seleção nem a uma nova varredura.
+  const packed = (verification && verification.selection) || exported || null;
+  const missing = scanData ? missingFromPackage(currentSelection(scanData, state), packed) : [];
+  const hasExported = Boolean(packed) && missing.length === 0;
   const neededSpace = selectedSize + driversReserve;
   const autoCount = scanData && scanData.apps ? scanData.apps.auto.length - excludedPackages.length : 0;
   const selectedDrive = drives.find((d) => d.id === destination);
+  const oversized = selectedDrive && selectedDrive.max_file
+    ? [...selectedGems, ...selectedExtras].filter((i) => i.largest > selectedDrive.max_file).map(friendlyName)
+    : [];
   const fitsInDrive = !selectedDrive || neededSpace <= selectedDrive.free;
   const license = scanData && licenseText(scanData.windows_license);
 
@@ -224,7 +234,13 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
         </div>
       </header>
 
-      <FormatStepper hasScan={Boolean(scanData)} hasExported={hasExported} isVerified={isVerified} copyComplete={copyComplete} />
+      <FormatStepper
+        hasScan={Boolean(scanData)}
+        hasExported={hasExported}
+        isStale={missing.length > 0}
+        isVerified={hasExported && Boolean(verification && verification.ready)}
+        copyComplete={hasExported && Boolean(verification && verification.copy_complete)}
+      />
 
       {isScanning && (
         <main>
@@ -291,20 +307,24 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
           <ExportPanel
             drives={drives}
             destination={destination}
-            onDestinationChange={(value) => patch({ destination: value })}
+            onDestinationChange={(value) => patch({ destination: value, exported: null, verification: null })}
             selectedSize={selectedSize}
             neededSpace={neededSpace}
             excludedGems={excludedGems}
             excludedPackages={excludedPackages}
             includedExtras={includedExtras}
             databases={uncovered.filter((e) => e.group === 'database')}
+            partitions={uncovered.filter((e) => e.group === 'partition')}
+            oversized={oversized}
+            missing={missing}
             skipped={scanData.uncovered ? { count: skippedItems.length, size: sumSize(skippedItems) } : null}
             onShowSkipped={showUncovered}
             bookmarks={scanData.bookmarks || []}
             excludedBookmarks={excludedBookmarks}
             onToggleBookmark={toggleKey('excludedBookmarks')}
-            onExportSuccess={() => patch({ hasExported: true, isVerified: false, copyComplete: false })}
-            onVerified={(ready, copied = false) => patch({ isVerified: ready, copyComplete: copied })}
+            verification={verification}
+            onVerification={(data) => patch({ verification: data })}
+            onExported={(selection) => patch({ exported: selection, verification: null })}
           />
         </main>
       )}

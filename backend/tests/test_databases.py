@@ -1,4 +1,4 @@
-"""Testes da detecção de bancos de dados, que o backup não copia. Nunca lê os bancos reais do PC."""
+"""Testes da detecção de bancos de dados e do WSL, que o backup não copia. Nunca lê os bancos reais do PC."""
 import json
 import os
 
@@ -20,11 +20,12 @@ def _write(path, text="x"):
 
 @pytest.fixture
 def pc(tmp_path, monkeypatch):
-    """ProgramData, Program Files e AppData falsos, sem nenhum serviço de banco."""
+    """ProgramData, Program Files e AppData falsos, sem nenhum serviço de banco nem WSL."""
     for var in ("ProgramData", "ProgramFiles", "LOCALAPPDATA"):
         monkeypatch.setenv(var, str(tmp_path / var))
     monkeypatch.setenv("SystemDrive", os.path.splitdrive(str(tmp_path))[0])
     monkeypatch.setattr(databases, "_service_commands", lambda: [])
+    monkeypatch.setattr(databases, "_wsl_distros", lambda: [])
     return tmp_path
 
 
@@ -122,6 +123,19 @@ def test_items_skip_what_is_already_listed(pc, monkeypatch):
     assert scanner.database_items([{"path": str(pc / "xampp")}]) == []
 
 
+# --- WSL ----------------------------------------------------------------------
+
+def test_wsl_distros_are_listed_except_docker(pc, monkeypatch):
+    ubuntu = _write(pc / "LOCALAPPDATA" / "Packages" / "Ubuntu" / "LocalState" / "ext4.vhdx").parent
+    docker = _write(pc / "LOCALAPPDATA" / "Docker" / "wsl" / "main" / "ext4.vhdx").parent
+    monkeypatch.setattr(databases, "_wsl_distros", lambda: [
+        ("Ubuntu", "\\\\?\\" + str(ubuntu)), ("docker-desktop", str(docker)),
+        ("Removida", str(pc / "não existe")), ("Outro disco", r"Q:\wsl")])
+    item, = scanner.database_items([])
+    assert item["name"] == "Ubuntu (WSL)" and item["distro"] == "Ubuntu" and item["engine"] == "wsl"
+    assert item["path"] == str(ubuntu) and item["size"] == 1 and item["group"] == "database"
+
+
 # --- Exportação, verificação e guia -------------------------------------------
 
 DATABASE = {"gem_id": "extra_db", "name": "MySQL 8.0", "path": r"C:\ProgramData\MySQL\MySQL Server 8.0\Data",
@@ -154,10 +168,21 @@ def test_database_reaches_plan_verification_and_guide(scanned):
     assert guide["checklist"][0]["title"] == "Bancos de dados" and "MySQL 8.0" in guide["checklist"][0]["text"]
 
 
+@pytest.mark.parametrize("engines, title", [
+    (["mysql"], "Bancos de dados"), (["wsl"], "Linux (WSL)"), (["wsl", "mysql"], "Bancos de dados e Linux (WSL)")])
+def test_checklist_title_follows_what_was_found(engines, title):
+    plan = {"not_included": [{"name": e, "group": "database", "engine": e} for e in engines]}
+    guide = offline_guide._sanitize_plan(plan)
+    assert guide["checklist"][0]["title"] == title
+    if "wsl" in engines:
+        assert "wsl --import NOME" in guide["not_included"][0]["reason"]
+
+
 def test_checklist_without_databases_is_unchanged():
     assert offline_guide._sanitize_plan(FAKE_SCAN)["checklist"] == offline_guide.BEFORE_FORMAT_CHECKLIST
 
 
 def test_every_engine_has_name_and_import_steps():
     engines = {engine for engine, _, _ in databases.DEFAULT_LOCATIONS} | set(databases._SERVICE_ENGINES.values())
+    engines.add("wsl")
     assert engines == set(databases.ENGINE_NAMES) == set(offline_guide.DATABASE_IMPORT)

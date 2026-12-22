@@ -20,9 +20,8 @@ function App() {
   // o que a tela de formatação mostra, porque a exportação usa a varredura do servidor.
   const [savedPlan, setSavedPlan] = useState(null);
   const [formatState, setFormatState] = useState({
-    hasExported: false,
-    isVerified: false,
-    copyComplete: false,
+    exported: null, // seleção que entrou no último pacote gerado para este destino
+    verification: null, // resposta do último "Verificar se o backup terminou"
     includedExtras: [],
     excludedGems: [],
     excludedPackages: [],

@@ -15,7 +15,7 @@ import cleanup_actions
 import offline_guide
 import scanner
 import vault
-from drives import list_drives, on_windows_disk
+from drives import list_drives, max_file_size, on_windows_disk
 from scanner import NO_WINDOWS_KEY, fast_scan, folder_size
 from security import BUNDLE_ROOT, FROZEN, PROJECT_ROOT, LocalOnlyMiddleware, load_or_create_token, resolve_scan_path
 
@@ -187,6 +187,7 @@ def _destinations() -> list[dict]:
         "removable": False,
         "system_disk": project_drive.upper() == os.environ.get("SystemDrive", "C:").upper(),
         "windows_disk": on_windows_disk(project_drive),
+        "max_file": max_file_size(project_drive + "\\"),
     }
     return [project] + [{**d, "system_disk": False} for d in list_drives()]
 
@@ -243,6 +244,20 @@ def _not_included(scan: dict, excluded_gems: set, extras: list[dict]) -> list[di
     return sorted(items, key=lambda i: i["size"], reverse=True)
 
 
+def _selection(scan: dict, req: ExportRequest) -> dict:
+    """IDs do que estava marcado na tela. A verificação devolve esta lista, e a tela compara com o
+    que está marcado agora: o selo só vale se tudo o que está marcado entrou no pacote."""
+    def kept(items, key, excluded):
+        return [i[key] for i in items if i[key] not in set(excluded)]
+
+    return {
+        "gems": kept(scan.get("gems") or [], "gem_id", req.excluded_gems),
+        "extras": list(dict.fromkeys(req.included_extras)),
+        "packages": kept((scan.get("apps") or {}).get("auto") or [], "id", req.excluded_packages),
+        "bookmarks": kept(scan.get("bookmarks") or [], "id", req.excluded_bookmarks),
+    }
+
+
 def _already_copied(export_dir: str, gems: list[dict]) -> int:
     """Quanto desta seleção já está no destino. Cópias antigas de itens que saíram da
     lista continuam ocupando espaço, então não entram na conta."""
@@ -285,6 +300,7 @@ def export_plan(req: ExportRequest):
         "not_included": _not_included(_last_scan, excluded_gems, gems),
         "apps": {"auto": [p for p in apps["auto"] if p["id"] not in excluded_packages], "manual": apps["manual"]},
         "has_secrets": save_secrets,
+        "selection": _selection(_last_scan, req),
         # Liga o resultado do backup.ps1 a esta exportação: um resultado antigo não vale.
         "backup_id": uuid.uuid4().hex,
         "created_at": datetime.now().isoformat(timespec="seconds"),
@@ -327,6 +343,7 @@ def export_plan(req: ExportRequest):
         "export_dir": export_dir,
         "secrets_saved": save_secrets,
         "programs": programs,
+        "selection": plan["selection"],
     }
 
 
@@ -440,6 +457,8 @@ def verify_backup(destination: str = Query("project", max_length=16)):
     except (OSError, ValueError) as e:
         raise HTTPException(500, f"Erro ao ler o plano no destino: {e}")
 
+    # Sem a seleção gravada não dá para saber se o pacote tem tudo o que está marcado na tela
+    outdated_package = not plan.get("backup_id") or not isinstance(plan.get("selection"), dict)
     # A pasta existir não prova nada: a cópia pode ter parado no meio. Só vale o que
     # o backup.ps1 registrou como copiado sem erro nesta exportação.
     gems = plan.get("gems") or []
@@ -452,6 +471,8 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         status = statuses.get(gid, "not_run")
         if status == "ok" and not os.path.isdir(os.path.join(export_dir, "Pastas", gid)):
             status = "not_found"
+        if status == "failed" and dest.get("max_file") and g.get("largest", 0) > dest["max_file"]:
+            status = "too_big"  # rodar de novo não resolve: o formato do disco não aceita o arquivo
         if status != "ok":
             problem = {"gem_id": gid, "reason": status}
             if g.get("name"):  # item extra: o ID não diz nada ao usuário
@@ -473,8 +494,8 @@ def verify_backup(destination: str = Query("project", max_length=16)):
     saved_bookmarks = plan.get("bookmarks") or []
     missing_bookmarks = [b for b in saved_bookmarks if not os.path.isfile(
         os.path.join(export_dir, bookmarks.FOLDER_NAME, os.path.basename(b.get("file") or "")))]
-    gems_ok = finished and not problems
-    if not plan.get("backup_id"):
+    gems_ok = finished and not problems and not outdated_package
+    if outdated_package:
         gems_detail = "Pacote de uma versão antiga; gere de novo e rode o Realizar_Backup.bat"
     elif result is None:
         gems_detail = "Rode o Realizar_Backup.bat desta exportação"
@@ -511,10 +532,12 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         {"id": "location", "label": "Backup fora do disco do Windows", "ok": location == "outside",
          "detail": _LOCATION_DETAILS[location]},
     ]
+    not_included = plan.get("not_included") or []
     return {
         "status": "success",
         "exists": True,
         "ready": ready,
+        "selection": None if outdated_package else plan["selection"],
         "copy_complete": copy_complete,
         "location": location,
         "export_dir": export_dir,
@@ -525,7 +548,8 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         "missing_gems": missing_gems,
         "problems": problems,
         # Não travam o selo, porque o app não sabe se o usuário já exportou: a tela só lembra.
-        "databases": [i.get("name") or "" for i in plan.get("not_included") or [] if i.get("group") == "database"],
+        "databases": [i.get("name") or "" for i in not_included if i.get("group") == "database"],
+        "partitions": [i.get("name") or "" for i in not_included if i.get("group") == "partition"],
         "copy_started": result is not None,
         "checks": checks,
     }

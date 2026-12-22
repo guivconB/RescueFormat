@@ -3,6 +3,7 @@ import { ChevronDown, FolderSearch, Search } from 'lucide-react';
 import '../uncovered.css';
 import { formatSize, friendlyName, UNCOVERED_GROUPS } from '../lib/format';
 import { DatabaseGroup } from './DatabaseGroup';
+import { PartitionGroup } from './PartitionGroup';
 import { PathLine } from './PathLine';
 
 const SEARCH_FROM = 8;
@@ -104,6 +105,7 @@ export function UncoveredPanel({ items, included, onSetIncluded, unselectedGems 
     .map((group) => ({ group, items: items.filter((i) => i.group === group.key) }))
     .filter((g) => g.items.length > 0);
   const databases = items.filter((i) => i.group === 'database');
+  const partitions = items.filter((i) => i.group === 'partition');
   const chosenSize = sizeOf(items.filter((i) => included.includes(i.gem_id)));
 
   return (
@@ -119,6 +121,7 @@ export function UncoveredPanel({ items, included, onSetIncluded, unselectedGems 
       </p>
 
       {databases.length > 0 && <DatabaseGroup items={databases} />}
+      {partitions.length > 0 && <PartitionGroup items={partitions} />}
       {groups.length === 0 && <p className="uncovered-hint">Nada fora do backup no seu perfil nem na raiz do disco.</p>}
       {groups.map((g) => (
         <UncoveredGroup key={g.group.key} {...g} included={included} onSetIncluded={onSetIncluded} />

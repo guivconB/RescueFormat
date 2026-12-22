@@ -99,6 +99,7 @@ NOT_INCLUDED_REASONS = {
     "system_root": "Ficava na raiz do disco do Windows",
     "rebuildable": "Cache que os programas recriam sozinhos",
     "database": "Banco de dados: o app não copia",
+    "partition": "Outra partição do disco do Windows: só se perde se todas as partições foram apagadas na instalação",
 }
 
 # Como importar no Windows novo o que foi exportado antes de formatar
@@ -110,6 +111,9 @@ DATABASE_IMPORT = {
                   r"psql -U postgres -f PASTA\postgres.sql",
     "sqlserver": "Instale o SQL Server e, no Management Studio, use Restore Database com o arquivo .bak.",
     "docker": "Instale o Docker, crie os volumes com os mesmos nomes e extraia neles os arquivos .tar.gz exportados.",
+    "wsl": r"Instale o WSL com: wsl --install --no-distribution. Depois rode, trocando NOME e PASTA: "
+           r"wsl --import NOME C:\WSL\NOME PASTA\NOME.tar. Para entrar com o seu usuário do Linux, e não como root: "
+           r"wsl --manage NOME --set-default-user USUARIO",
 }
 
 
@@ -132,6 +136,8 @@ def _not_included(plan: dict) -> list[dict]:
     for item in plan.get("not_included") or []:
         reason = NOT_INCLUDED_REASONS.get(item.get("group"), "")
         if item.get("group") == "database":
+            if item.get("engine") == "wsl":
+                reason = "Linux do WSL: o app não copia, e o winget reinstala vazio"
             reason = f'{reason}. {DATABASE_IMPORT.get(item.get("engine"), "Importe o arquivo que você exportou.")}'
         if item.get("inside"):
             reason = f'{reason}. Ficou de fora mesmo com "{item["inside"]}" no backup'
@@ -141,13 +147,23 @@ def _not_included(plan: dict) -> list[dict]:
 
 
 def _checklist(plan: dict) -> list[dict]:
-    """A lista "Antes de formatar, confira", com os bancos de dados deste PC quando houver."""
-    names = [i.get("name") or "" for i in plan.get("not_included") or [] if i.get("group") == "database"]
-    if not names:
-        return BEFORE_FORMAT_CHECKLIST
-    return [{"title": "Bancos de dados",
-             "text": f"O backup não copia: {', '.join(names)}. Exporte os que você usa e guarde os arquivos no backup."},
-            *BEFORE_FORMAT_CHECKLIST]
+    """A lista "Antes de formatar, confira", com os bancos, o WSL e as outras partições deste PC quando
+    houver. Mesmos textos de BeforeFormatChecklist.jsx e de exportTitle em format.js."""
+    skipped = plan.get("not_included") or []
+    exports = [i for i in skipped if i.get("group") == "database"]
+    partitions = [i.get("name") or "" for i in skipped if i.get("group") == "partition"]
+    found = []
+    if exports:
+        kinds = [("Bancos de dados", any(i.get("engine") != "wsl" for i in exports)),
+                 ("Linux (WSL)", any(i.get("engine") == "wsl" for i in exports))]
+        found.append({"title": " e ".join(title for title, present in kinds if present),
+                      "text": f"O backup não copia: {', '.join(i.get('name') or '' for i in exports)}. "
+                              "Exporte os que você usa e guarde os arquivos no backup."})
+    if partitions:
+        found.append({"title": "Outras partições do mesmo disco",
+                      "text": f"No mesmo disco físico do Windows: {', '.join(partitions)}. Na instalação, não apague essas "
+                              "partições, ou copie os arquivos delas para outro disco antes."})
+    return found + BEFORE_FORMAT_CHECKLIST
 
 
 def _safe_json(data: dict) -> str:

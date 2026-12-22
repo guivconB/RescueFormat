@@ -87,7 +87,7 @@ export function friendlyName(gem) {
 export const CREDENTIAL_GEMS = ['claude_code', 'ssh'];
 
 // Grupos de "O que ficou de fora", na ordem da tela. `rebuildable` só informa.
-// Os bancos de dados (`database`) têm um bloco próprio: DatabaseGroup.jsx.
+// Bancos e WSL (`database`) e outras partições (`partition`) têm blocos próprios: DatabaseGroup.jsx e PartitionGroup.jsx.
 export const UNCOVERED_GROUPS = [
   {
     key: 'personal',
@@ -121,7 +121,15 @@ export const UNCOVERED_GROUPS = [
   },
 ];
 
-// Como exportar cada banco de dados. BANCO, VOLUME e PASTA são para o usuário trocar.
+// Mesma regra de _checklist em backend/offline_guide.py
+export function exportTitle(items) {
+  return [
+    items.some((i) => i.engine !== 'wsl') && 'Bancos de dados',
+    items.some((i) => i.engine === 'wsl') && 'Linux (WSL)',
+  ].filter(Boolean).join(' e ');
+}
+
+// Como exportar cada banco de dados. BANCO, VOLUME e PASTA são para o usuário trocar; DISTRO, a tela preenche.
 export const DATABASE_EXPORT = {
   mysql: {
     text: 'No MySQL Workbench, abra Server > Data Export, marque seus bancos e exporte para um arquivo .sql. Pelo terminal, abra a pasta bin do MySQL e rode o comando, trocando BANCO e PASTA:',
@@ -145,6 +153,10 @@ export const DATABASE_EXPORT = {
   docker: {
     text: 'Os bancos que rodam em contêineres ficam nos volumes. Pare os contêineres, veja os volumes com "docker volume ls" e rode o comando para cada um, trocando VOLUME e PASTA:',
     command: 'docker run --rm -v VOLUME:/dados -v PASTA:/saida alpine tar czf /saida/VOLUME.tar.gz -C /dados .',
+  },
+  wsl: {
+    text: 'O winget reinstala o Linux vazio: seus arquivos ficam num disco virtual que o backup não copia. Feche o que estiver aberto nele e rode o comando no PowerShell, trocando PASTA:',
+    command: 'wsl --export DISTRO PASTA\\DISTRO.tar',
   },
 };
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, FolderOpen, HardDriveDownload, Lock, Save, ShieldCheck, XCircle } from 'lucide-react';
 import { formatSize, friendlyName, MIN_PASSWORD_LENGTH } from '../lib/format';
+import { shortList } from '../lib/selection';
 import { exportPlan, openBackupFolder, verifyBackup } from '../services/api';
 import { BeforeFormatChecklist } from './BeforeFormatChecklist';
 import { BookmarksPanel } from './BookmarksPanel';
@@ -11,6 +12,7 @@ const PROBLEM_TEXT = {
   source_missing: 'a pasta não existe mais no PC; mapeie o sistema e gere o pacote de novo',
   not_found: 'foi copiada, mas sumiu do destino; rode o backup de novo',
   not_run: 'ainda não foi copiada',
+  too_big: 'tem arquivo de 4 GB ou mais, e esta unidade em FAT32 não aceita; use uma unidade em exFAT ou NTFS',
 };
 
 // Por que o backup completo ainda não está seguro, conforme o lugar em que ele foi gravado
@@ -42,17 +44,20 @@ export function ExportPanel({
   onToggleBookmark,
   includedExtras,
   databases,
+  partitions,
+  oversized,
+  missing,
   skipped,
   onShowSkipped,
-  onExportSuccess,
-  onVerified,
+  verification,
+  onVerification,
+  onExported,
 }) {
   const notify = useToast();
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [result, setResult] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
-  const [verification, setVerification] = useState(null);
   const [isVerifying, setIsVerifying] = useState(false);
 
   const passwordError = password && password.length < MIN_PASSWORD_LENGTH
@@ -90,10 +95,9 @@ export function ExportPanel({
         included_extras: includedExtras,
       });
       setResult({ ok: true, message: payload.message });
-      setVerification(null);
+      onExported(payload.selection);
       setPassword('');
       setPasswordConfirm('');
-      if (onExportSuccess) onExportSuccess();
     } catch (err) {
       console.error(err);
       setResult({ ok: false, message: 'Erro ao exportar o plano: ' + err.message });
@@ -104,12 +108,9 @@ export function ExportPanel({
   const checkBackup = async () => {
     setIsVerifying(true);
     try {
-      const data = await verifyBackup(destination);
-      setVerification(data);
-      if (onVerified) onVerified(Boolean(data.ready), Boolean(data.copy_complete));
+      onVerification(await verifyBackup(destination));
     } catch (err) {
-      setVerification({ error: err.message });
-      if (onVerified) onVerified(false);
+      onVerification({ error: err.message });
     }
     setIsVerifying(false);
   };
@@ -122,9 +123,14 @@ export function ExportPanel({
     }
   };
 
-  const locationWarning = verification && verification.copy_complete && !verification.ready
+  const isStale = missing.length > 0;
+  const isReady = Boolean(verification && verification.ready) && !isStale;
+  const locationWarning = !isStale && verification && verification.copy_complete && !verification.ready
     ? LOCATION_WARNING[verification.location] || LOCATION_WARNING.unknown
     : null;
+  const pendingTitle = isStale
+    ? 'Não formate ainda: falta salvar o que você marcou'
+    : locationWarning ? locationWarning.title : 'Falta concluir a cópia no destino';
 
   return (
     <form id="export-panel" className="export-container" onSubmit={submit}>
@@ -171,10 +177,10 @@ export function ExportPanel({
             className="password-input destination-select"
             aria-label="Destino do backup"
             value={destination}
+            disabled={isVerifying || isExporting}
             onChange={(e) => {
               onDestinationChange(e.target.value);
-              setVerification(null);
-              if (onVerified) onVerified(false);
+              setResult(null);
             }}
           >
             {drives.map((d) => (
@@ -225,6 +231,13 @@ export function ExportPanel({
               Disco interno: confirme que ele não será formatado junto com o Windows.
             </p>
           )}
+          {oversized.length > 0 && (
+            <p className="warning-msg">
+              <AlertTriangle size={16} className="icon-inline" aria-hidden="true" />
+              Esta unidade está em FAT32, que não aceita arquivos de 4 GB ou mais. Há arquivos assim em: {shortList(oversized)}.
+              Escolha outro destino ou formate a unidade em exFAT ou NTFS, o que apaga tudo o que está nela.
+            </p>
+          )}
           {spaceError && <p className="error-msg" role="alert">{spaceError}</p>}
         </div>
       </div>
@@ -239,6 +252,16 @@ export function ExportPanel({
             {skipped.count === 1 ? ' não será salvo.' : ' não serão salvos.'}
           </span>
           <button type="button" className="link-btn" onClick={onShowSkipped}>Ver lista</button>
+        </p>
+      )}
+
+      {isStale && (
+        <p className="skipped-line" role="status">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            <strong>O pacote está desatualizado.</strong> Você marcou e ele não tem: {shortList(missing)}. Gere de novo e rode
+            o Realizar_Backup.bat outra vez.
+          </span>
         </p>
       )}
 
@@ -271,7 +294,7 @@ export function ExportPanel({
       </div>
 
       {verification && (
-        <div className={`asset-box verify-box ${verification.ready ? 'ready' : ''}`} role="status">
+        <div className={`asset-box verify-box ${isReady ? 'ready' : ''}`} role="status">
           {verification.error ? (
             <p className="error-msg">{verification.error}</p>
           ) : !verification.exists ? (
@@ -281,14 +304,25 @@ export function ExportPanel({
           ) : (
             <>
               <h3>
-                {verification.ready
+                {isReady
                   ? <><CheckCircle2 size={20} className="icon-inline status-ok" aria-hidden="true" />Backup verificado — pronto para formatar!</>
-                  : <><AlertTriangle size={20} className="icon-inline status-partial" aria-hidden="true" />{locationWarning ? locationWarning.title : 'Falta concluir a cópia no destino'}</>}
+                  : <><AlertTriangle size={20} className="icon-inline status-partial" aria-hidden="true" />{pendingTitle}</>}
               </h3>
               {locationWarning && <p className="warning-msg">{locationWarning.text}</p>}
+              {isStale && (
+                <p className="warning-msg">
+                  Este backup não tem: {shortList(missing)}. Gere o pacote de novo e rode o Realizar_Backup.bat outra vez.
+                </p>
+              )}
               {verification.copy_complete && verification.databases.length > 0 && (
                 <p className="warning-msg">
-                  O backup não inclui estes bancos de dados: {verification.databases.join(', ')}. Confirme que você exportou os que usa.
+                  O backup não inclui: {verification.databases.join(', ')}. Confirme que você exportou os que usa.
+                </p>
+              )}
+              {verification.copy_complete && (verification.partitions || []).length > 0 && (
+                <p className="warning-msg">
+                  No mesmo disco do Windows: {verification.partitions.join(', ')}. Na instalação, não apague essas partições, ou copie
+                  os arquivos delas para outro disco antes.
                 </p>
               )}
               <ul className="verify-list">
@@ -322,7 +356,7 @@ export function ExportPanel({
         </div>
       )}
 
-      <BeforeFormatChecklist databases={databases} />
+      <BeforeFormatChecklist databases={databases} partitions={partitions} />
     </form>
   );
 }

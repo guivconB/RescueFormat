@@ -63,7 +63,7 @@ def test_groups_and_covered_items(pc):
     assert items["flutter"]["relative"] is None and items["OneDrive"]["relative"] is None
     # Só o que está fora da gem entra no tamanho
     assert items[".gemini"]["size"] == 10
-    assert set(items["flutter"]) == {"gem_id", "name", "path", "kind", "relative", "size", "group"}
+    assert set(items["flutter"]) == {"gem_id", "name", "path", "kind", "relative", "size", "largest", "group"}
 
 
 def test_gradle_with_user_settings_is_selectable(pc):
@@ -151,6 +151,29 @@ def test_merge_keeps_known_folder_with_its_own_destination():
     assert merged[1]["exclude"] == [docs["path"]] and merged[1]["size"] == 5
 
 
+def test_largest_file_is_tracked_for_fat32(pc):
+    for name, size in (("a.bin", 30), ("sub/b.iso", 70), ("node_modules/c.bin", 999)):
+        _write(pc.home / "Vídeos" / name, size)
+    _write(pc.home / "solto.iso", 40)
+    items = _uncovered(pc)[1]
+    assert (items["Vídeos"]["size"], items["Vídeos"]["largest"]) == (100, 70)  # o node_modules não é copiado
+    assert items["solto.iso"]["largest"] == 40
+
+
+def test_partitions_of_the_windows_disk(tmp_path, monkeypatch):
+    for rel in ("cheia/Fotos/a.jpg", "cheia/$RECYCLE.BIN/x", "so_backup/RescueFormat_Backup/a",
+                "so_backup/System Volume Information/x", "outro_disco/a", "sem_resposta/a"):
+        _write(tmp_path / rel)
+
+    def drive(name, windows_disk):
+        return {"id": str(tmp_path / name), "label": name, "used": 500, "windows_disk": windows_disk}
+
+    monkeypatch.setattr(scanner, "list_drives", lambda: [
+        drive("cheia", True), drive("so_backup", True), drive("outro_disco", False), drive("sem_resposta", None)])
+    item, = scanner.partition_items()
+    assert item["name"].endswith(" cheia") and item["size"] == 500 and item["group"] == "partition"
+
+
 # --- Exportação ---------------------------------------------------------------
 
 EXTRAS = [
@@ -161,6 +184,8 @@ EXTRAS = [
     {"gem_id": "extra_3", "name": "Local", "path": r"C:\Users\teste\AppData\Local", "kind": "dir",
      "relative": r"AppData\Local", "size": 20, "group": "partial"},
 ]
+PARTITION = {"gem_id": "extra_e", "name": "E: Dados", "path": "E:\\", "kind": "dir", "relative": None, "size": 900,
+             "group": "partition"}
 
 
 @pytest.fixture
@@ -226,6 +251,18 @@ def test_verify_names_the_extra(scanned):
     _export(scanned, included_extras=["extra_1"])
     problems = scanned.get("/api/backup/verify?destination=project", headers=TOKEN).json()["problems"]
     assert {"gem_id": "extra_1", "reason": "not_run", "name": "Meu Jogo <b>"} in problems
+
+
+def test_partition_only_informs(client, monkeypatch):
+    monkeypatch.setattr(main, "fast_scan", lambda path, depth, **_: json.loads(
+        json.dumps({**FAKE_SCAN, "uncovered": [PARTITION]})))
+    client.post("/api/scan", json={}, headers=TOKEN)
+    assert _export(client, included_extras=["extra_e"]).status_code == 400  # o app não copia a partição
+    assert _export(client).status_code == 200
+    assert client.get("/api/backup/verify?destination=project", headers=TOKEN).json()["partitions"] == ["E: Dados"]
+    guide = offline_guide._sanitize_plan(_plan())
+    assert guide["checklist"][0]["title"] == "Outras partições do mesmo disco"
+    assert "E: Dados" in guide["checklist"][0]["text"]
 
 
 def test_guide_shows_names_and_escapes_html(scanned):

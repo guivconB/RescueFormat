@@ -1,5 +1,6 @@
-import { ClipboardCheck, Database, KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
+import { ClipboardCheck, Database, HardDrive, KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
 import '../bookmarks.css';
+import { exportTitle } from '../lib/format';
 
 // Mesmos textos de BEFORE_FORMAT_CHECKLIST em backend/offline_guide.py
 const ITEMS = [
@@ -20,14 +21,21 @@ const ITEMS = [
   },
 ];
 
-export function BeforeFormatChecklist({ databases = [] }) {
-  const items = databases.length > 0
-    ? [{
+export function BeforeFormatChecklist({ databases = [], partitions = [] }) {
+  const names = (list) => list.map((i) => i.name).join(', ');
+  const items = [
+    ...(databases.length > 0 ? [{
       Icon: Database,
-      title: 'Bancos de dados',
-      text: `O backup não copia: ${databases.map((d) => d.name).join(', ')}. Exporte os que você usa e guarde os arquivos no backup.`,
-    }, ...ITEMS]
-    : ITEMS;
+      title: exportTitle(databases),
+      text: `O backup não copia: ${names(databases)}. Exporte os que você usa e guarde os arquivos no backup.`,
+    }] : []),
+    ...(partitions.length > 0 ? [{
+      Icon: HardDrive,
+      title: 'Outras partições do mesmo disco',
+      text: `No mesmo disco físico do Windows: ${names(partitions)}. Na instalação, não apague essas partições, ou copie os arquivos delas para outro disco antes.`,
+    }] : []),
+    ...ITEMS,
+  ];
 
   return (
     <section className="asset-box before-format" aria-labelledby="before-format-title">

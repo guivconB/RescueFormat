@@ -1,9 +1,10 @@
-"""Bancos de dados instalados no disco do Windows, que o backup não copia.
+"""Bancos de dados e distribuições do WSL no disco do Windows, que o backup não copia.
 
 MySQL, MongoDB e parecidos guardam os dados em ProgramData, Program Files ou AppData,
 pastas que a lista "O que ficou de fora" não abre. Este módulo só localiza as pastas:
 não conecta nos bancos nem lê o conteúdo deles. Copiar os arquivos com o banco ligado
-gera uma cópia corrompida, então o app avisa e ensina a exportar.
+gera uma cópia corrompida, então o app avisa e ensina a exportar. O WSL é o mesmo caso: o winget
+reinstala o Ubuntu, mas vazio, porque os arquivos do Linux ficam num disco virtual em AppData.
 """
 import os
 import re
@@ -17,6 +18,7 @@ ENGINE_NAMES = {
     "postgresql": "PostgreSQL",
     "sqlserver": "SQL Server",
     "docker": "Docker (contêineres e volumes)",
+    "wsl": "WSL",
 }
 
 # Locais padrão: (banco, variável de ambiente, padrão da pasta de dados). Acham também os dados de
@@ -31,6 +33,7 @@ DEFAULT_LOCATIONS = (
     ("docker", "LOCALAPPDATA", "Docker/wsl/data"),  # versões antigas do Docker Desktop
 )
 
+_WSL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Lxss"
 _SERVICES_KEY = r"SYSTEM\CurrentControlSet\Services"
 _SERVICE_ENGINES = {"mysqld": "mysql", "mysqld-nt": "mysql", "mariadbd": "mariadb", "mongod": "mongodb",
                     "pg_ctl": "postgresql", "postgres": "postgresql"}
@@ -127,6 +130,35 @@ def _default_data_dirs() -> list[tuple[str, str]]:
     return found
 
 
+def _wsl_distros() -> list[tuple[str, str]]:
+    """(nome, pasta) de cada distribuição do WSL deste usuário."""
+    distros = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WSL_KEY) as root:
+            for i in range(winreg.QueryInfoKey(root)[0]):
+                try:
+                    with winreg.OpenKey(root, winreg.EnumKey(root, i)) as key:
+                        distros.append((str(winreg.QueryValueEx(key, "DistributionName")[0]),
+                                        str(winreg.QueryValueEx(key, "BasePath")[0])))
+                except OSError:  # instalação do WSL pela metade
+                    continue
+    except OSError:
+        pass
+    return distros
+
+
+def find_wsl(drive: str) -> list[dict]:
+    """Distribuições do WSL guardadas na unidade. As do Docker ficam de fora: já aparecem como Docker."""
+    found = []
+    for name, path in _wsl_distros():
+        path = os.path.normpath(path.removeprefix("\\\\?\\"))
+        if name.lower().startswith("docker-desktop") or os.path.splitdrive(path)[0].upper() != drive:
+            continue
+        if os.path.isdir(path):
+            found.append({"engine": "wsl", "name": f"{name} (WSL)", "path": path, "in_use": None, "distro": name})
+    return found
+
+
 def _is_empty(path: str) -> bool:
     """Pasta protegida (a do MySQL só abre como administrador) não conta como vazia."""
     try:
@@ -143,10 +175,10 @@ def _name(engine: str, path: str) -> str:
 
 
 def find_databases(system_drive: str | None = None) -> list[dict]:
-    """Pastas de dados que existem no disco do Windows.
+    """Pastas de dados que existem no disco do Windows, e as distribuições do WSL.
 
     `in_use` diz se um serviço do Windows aponta para a pasta. None quando não se aplica
-    (Docker) ou quando os serviços não indicam a pasta (SQL Server).
+    (Docker e WSL) ou quando os serviços não indicam a pasta (SQL Server).
     """
     drive = (system_drive or os.environ.get("SystemDrive", "C:")).upper().rstrip("\\")
     in_service = [found for found in map(service_data_dir, _service_commands()) if found]
@@ -166,4 +198,4 @@ def find_databases(system_drive: str | None = None) -> list[dict]:
             "path": path,
             "in_use": None if engine in ("docker", "sqlserver") else key in service_keys,
         })
-    return databases
+    return databases + find_wsl(drive)

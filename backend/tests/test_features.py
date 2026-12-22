@@ -195,6 +195,55 @@ def test_verify_backup_lifecycle(client, monkeypatch):
     assert broken["ready"] is False
 
 
+def test_verify_returns_what_was_selected(client, monkeypatch):
+    _set_system_disk(monkeypatch, False)
+    client.post("/api/scan", json={}, headers=TOKEN)
+    exported = client.post("/api/export", headers=TOKEN, json={
+        "excluded_gems": ["android_sdk"], "excluded_packages": ["Evil.App"]}).json()
+    expected = {"gems": ["pasta_documents"], "extras": [], "packages": ["Legit.App"], "bookmarks": []}
+    assert exported["selection"] == expected and _verify(client)["selection"] == expected
+
+
+def test_package_without_selection_is_never_ready(client, monkeypatch):
+    # Gerado por uma versão anterior: não dá para saber se tem tudo o que está marcado na tela
+    _set_system_disk(monkeypatch, False)
+    client.post("/api/scan", json={}, headers=TOKEN)
+    client.post("/api/export", json={}, headers=TOKEN)
+    for gid in ("pasta_documents", "android_sdk"):
+        os.makedirs(export_file(os.path.join("Pastas", gid)))
+    _write_result(pasta_documents="ok", android_sdk="ok")
+    assert _verify(client)["ready"] is True
+
+    with open(export_file(main.PLAN_NAME), encoding="utf-8") as f:
+        plan = json.load(f)
+    del plan["selection"]
+    with open(export_file(main.PLAN_NAME), "w", encoding="utf-8") as f:
+        json.dump(plan, f)
+    r = _verify(client)
+    assert r["ready"] is False and r["selection"] is None
+    assert "versão antiga" in next(c for c in r["checks"] if c["id"] == "gems")["detail"]
+
+
+def test_verify_explains_file_too_big_for_fat32(client, monkeypatch):
+    _set_location(monkeypatch, system_disk=False, windows_disk=False, max_file=drives.FAT_MAX_FILE)
+    scan = json.loads(json.dumps(FAKE_SCAN))
+    scan["gems"][0]["largest"] = drives.FAT_MAX_FILE + 1
+    scan["gems"][1]["largest"] = drives.FAT_MAX_FILE
+    monkeypatch.setattr(main, "fast_scan", lambda path, depth, **_: scan)
+    client.post("/api/scan", json={}, headers=TOKEN)
+    client.post("/api/export", json={}, headers=TOKEN)
+    _write_result(pasta_documents="failed", android_sdk="failed")
+    assert _verify(client)["problems"] == [{"gem_id": "pasta_documents", "reason": "too_big"},
+                                           {"gem_id": "android_sdk", "reason": "failed"}]
+
+
+@pytest.mark.parametrize("filesystem, limit", [
+    ("FAT32", drives.FAT_MAX_FILE), ("exFAT", None), ("NTFS", None), ("", None)])
+def test_max_file_size(monkeypatch, filesystem, limit):
+    monkeypatch.setattr(drives, "_volume_info", lambda root: ("Pen", filesystem))
+    assert drives.max_file_size("E:\\") == limit
+
+
 @pytest.mark.parametrize("system_disk, windows_disk, location", [
     (True, True, "system"),
     (False, True, "same_disk"),  # outra partição: a instalação do Windows pode apagar todas
@@ -279,6 +328,7 @@ def test_physical_disks_reads_the_real_system_drive():
     assert drives.physical_disks(system) and drives.physical_disks(system + "\\") == drives.physical_disks(system)
     assert drives.physical_disks(r"\\servidor\pasta") == frozenset()
     assert all(isinstance(d["windows_disk"], bool) or d["windows_disk"] is None for d in drives.list_drives())
+    assert drives._volume_info(system + "\\")[1]  # o Windows informa o sistema de arquivos
 
 
 # --- Abertura da pasta de backup, Firefox cache e modo executável -------------
