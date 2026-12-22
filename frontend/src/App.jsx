@@ -22,6 +22,7 @@ function App() {
     copyComplete: false,
     excludedGems: [],
     excludedPackages: [],
+    excludedBookmarks: [],
     drives: [],
     driversReserve: 0,
     destination: 'project',

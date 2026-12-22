@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
+import bookmarks
 import cleaner
 import cleanup_actions
 import offline_guide
@@ -101,6 +102,7 @@ class ExportRequest(BaseModel):
     destination: str = Field("project", max_length=16)
     excluded_gems: list[str] = Field(default_factory=list, max_length=500)
     excluded_packages: list[str] = Field(default_factory=list, max_length=5000)
+    excluded_bookmarks: list[str] = Field(default_factory=list, max_length=500)
 
 
 class CleanupPreviewRequest(BaseModel):
@@ -136,6 +138,7 @@ def scan_directory(req: ScanRequest):
     except ValueError as e:
         raise HTTPException(400, str(e))
     data = fast_scan(path, req.max_depth)
+    data["bookmarks"] = bookmarks.discover()
     _last_scan = data
     return {"status": "success", "data": data}
 
@@ -152,6 +155,7 @@ def start_scan_directory(req: ScanRequest):
     def worker(on_progress):
         global _last_scan
         data = fast_scan(path, req.max_depth, on_progress=on_progress)
+        data["bookmarks"] = bookmarks.discover()
         _last_scan = data
         return data
 
@@ -257,6 +261,8 @@ def export_plan(req: ExportRequest):
 
         programs = scanner.winget_export(os.path.join(export_dir, PROGRAMS_NAME), excluded_packages)
         plan["winget_exported"] = programs is not None
+        plan["bookmarks"], bookmark_notes = bookmarks.export(
+            export_dir, _last_scan.get("bookmarks") or [], req.excluded_bookmarks)
         with open(os.path.join(export_dir, PLAN_NAME), "w", encoding="utf-8") as f:
             json.dump(plan, f, indent=4, ensure_ascii=False)
         offline_guide.write_guide(os.path.join(export_dir, GUIDE_NAME), plan)
@@ -271,6 +277,7 @@ def export_plan(req: ExportRequest):
         notes.append("senhas de Wi-Fi e chave do Windows NÃO salvas (sem senha)")
     if programs is None:
         notes.append("lista do winget não gerada (winget indisponível)")
+    notes += bookmark_notes
     message = f"Plano exportado em {export_dir}. Agora execute Realizar_Backup.bat nessa pasta"
     if notes:
         message += " (" + "; ".join(notes) + ")"

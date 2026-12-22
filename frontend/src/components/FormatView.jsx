@@ -79,6 +79,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
     copyComplete,
     excludedGems,
     excludedPackages,
+    excludedBookmarks,
     drives,
     driversReserve,
     destination,
@@ -119,6 +120,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
       patch({
         excludedGems: payload.data.gems.filter((g) => g.optional).map((g) => g.gem_id),
         excludedPackages: [],
+        excludedBookmarks: [],
       });
       loadDrives();
     } catch (err) {
@@ -248,6 +250,9 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
             neededSpace={neededSpace}
             excludedGems={excludedGems}
             excludedPackages={excludedPackages}
+            bookmarks={scanData.bookmarks || []}
+            excludedBookmarks={excludedBookmarks}
+            onToggleBookmark={toggleKey('excludedBookmarks')}
             onExportSuccess={() => patch({ hasExported: true, isVerified: false, copyComplete: false })}
             onVerified={(ready, copied = false) => patch({ isVerified: ready, copyComplete: copied })}
           />

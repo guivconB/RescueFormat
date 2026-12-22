@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BookOpen, Box, CheckCircle, Copy, Eye, EyeOff, FolderOpen, IdCard, KeyRound, Lock, MapPin, RotateCcw, Search, Shield, Wifi, Zap } from 'lucide-react';
 import { DEFAULT_TUTORIAL, friendlyName, licenseText, RESTORE_TUTORIALS, restoreTarget } from '../lib/format';
 import { openBackupFolder, unlockSecrets } from '../services/api';
+import { BookmarksRestore } from './BookmarksPanel';
 import { useToast } from './Toast';
 
 const NO_KEY = 'Não encontrada ou não autorizada';
@@ -236,6 +237,8 @@ export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
             })}
           </div>
         </section>
+
+        <BookmarksRestore bookmarks={scanData.bookmarks || []} />
 
         {manualApps.length > 0 && (
           <section className="section apps" style={{ maxHeight: 540 }}>
