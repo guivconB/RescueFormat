@@ -1,4 +1,4 @@
-import { ClipboardCheck, KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
+import { ClipboardCheck, Database, KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
 import '../bookmarks.css';
 
 // Mesmos textos de BEFORE_FORMAT_CHECKLIST em backend/offline_guide.py
@@ -20,7 +20,15 @@ const ITEMS = [
   },
 ];
 
-export function BeforeFormatChecklist() {
+export function BeforeFormatChecklist({ databases = [] }) {
+  const items = databases.length > 0
+    ? [{
+      Icon: Database,
+      title: 'Bancos de dados',
+      text: `O backup não copia: ${databases.map((d) => d.name).join(', ')}. Exporte os que você usa e guarde os arquivos no backup.`,
+    }, ...ITEMS]
+    : ITEMS;
+
   return (
     <section className="asset-box before-format" aria-labelledby="before-format-title">
       <h3 id="before-format-title">
@@ -29,7 +37,7 @@ export function BeforeFormatChecklist() {
       </h3>
       <p>O backup não cobre estes itens. Confira enquanto este Windows ainda abre.</p>
       <ul className="before-format-list">
-        {ITEMS.map(({ Icon, title, text }) => (
+        {items.map(({ Icon, title, text }) => (
           <li key={title}>
             <Icon size={18} aria-hidden="true" />
             <div>

@@ -15,7 +15,7 @@ import cleanup_actions
 import offline_guide
 import scanner
 import vault
-from drives import list_drives
+from drives import list_drives, on_windows_disk
 from scanner import NO_WINDOWS_KEY, fast_scan, folder_size
 from security import BUNDLE_ROOT, FROZEN, PROJECT_ROOT, LocalOnlyMiddleware, load_or_create_token, resolve_scan_path
 
@@ -176,13 +176,17 @@ def _destinations() -> list[dict]:
         project_free = shutil.disk_usage(PROJECT_ROOT).free
     except OSError:
         project_free = 0
+    project_drive = os.path.splitdrive(PROJECT_ROOT)[0]
+    # system_disk: a unidade do Windows, que a formatação apaga sempre.
+    # windows_disk: o disco físico do Windows, com todas as partições dele (None = não deu para saber).
     project = {
         "id": "project",
         "label": "Pasta do projeto",
         "path": DEFAULT_EXPORT_DIR,
         "free": project_free,
         "removable": False,
-        "system_disk": os.path.splitdrive(PROJECT_ROOT)[0].upper() == os.environ.get("SystemDrive", "C:").upper(),
+        "system_disk": project_drive.upper() == os.environ.get("SystemDrive", "C:").upper(),
+        "windows_disk": on_windows_disk(project_drive),
     }
     return [project] + [{**d, "system_disk": False} for d in list_drives()]
 
@@ -234,7 +238,7 @@ def _not_included(scan: dict, excluded_gems: set, extras: list[dict]) -> list[di
         if parent:  # a pasta de fora vai para o backup, mas sem esta parte
             item["inside"] = parent["name"]
         items.append(item)
-    items += [{k: e[k] for k in ("name", "path", "size", "group")}
+    items += [{k: e[k] for k in ("name", "path", "size", "group", "engine") if k in e}
               for e in scan.get("uncovered") or [] if e["gem_id"] not in chosen]
     return sorted(items, key=lambda i: i["size"], reverse=True)
 
@@ -409,6 +413,14 @@ def _read_backup_result(export_dir: str, plan: dict) -> dict | None:
     return result
 
 
+_LOCATION_DETAILS = {
+    "outside": "OK",
+    "system": "Está no disco que será formatado",
+    "same_disk": "É outra partição do disco físico do Windows",
+    "unknown": "O Windows não informou em que disco físico a unidade fica",
+}
+
+
 @app.get("/api/backup/verify")
 def verify_backup(destination: str = Query("project", max_length=16)):
     """Confere se o pacote gerado e a execução de Realizar_Backup.bat estão completos."""
@@ -472,9 +484,11 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         gems_detail = f"{copied_gems} de {len(gems)} copiadas sem erro"
     drivers_failed = bool(result) and result.get("drivers") == "failed"
     copy_complete = gems_ok and has_scripts and has_guide and has_secrets_ok and not missing_bookmarks
-    # Cópia completa no disco do Windows não protege nada: a formatação apagaria o backup.
-    outside_system_disk = not dest["system_disk"]
-    ready = copy_complete and outside_system_disk
+    # Cópia completa no disco do Windows não protege nada: a formatação apagaria o backup. Outra
+    # partição do mesmo disco físico também não serve, porque a instalação pode apagar todas.
+    location = ("system" if dest["system_disk"] else "outside" if dest["windows_disk"] is False
+                else "same_disk" if dest["windows_disk"] else "unknown")
+    ready = copy_complete and location == "outside"
 
     checks = [
         {"id": "plan", "label": "Plano e scripts de restauração", "ok": has_scripts,
@@ -494,14 +508,15 @@ def verify_backup(destination: str = Query("project", max_length=16)):
          "detail": "A exportação falhou; rode o backup de novo" if drivers_failed
          else f"{drivers_count} driver(s) (.inf)" if drivers_count > 0
          else "Não exportados (rode como Administrador)"},
-        {"id": "location", "label": "Backup fora do disco do Windows", "ok": outside_system_disk,
-         "detail": "OK" if outside_system_disk else "Está no disco que será formatado"},
+        {"id": "location", "label": "Backup fora do disco do Windows", "ok": location == "outside",
+         "detail": _LOCATION_DETAILS[location]},
     ]
     return {
         "status": "success",
         "exists": True,
         "ready": ready,
         "copy_complete": copy_complete,
+        "location": location,
         "export_dir": export_dir,
         "copied_gems": copied_gems,
         "expected_gems": len(gems),
@@ -509,6 +524,8 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         "has_log": has_log,
         "missing_gems": missing_gems,
         "problems": problems,
+        # Não travam o selo, porque o app não sabe se o usuário já exportou: a tela só lembra.
+        "databases": [i.get("name") or "" for i in plan.get("not_included") or [] if i.get("group") == "database"],
         "copy_started": result is not None,
         "checks": checks,
     }

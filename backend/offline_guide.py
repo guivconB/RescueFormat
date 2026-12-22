@@ -98,6 +98,18 @@ NOT_INCLUDED_REASONS = {
     "cloud": "Nuvem ou celular vinculado: confira se os arquivos estão lá",
     "system_root": "Ficava na raiz do disco do Windows",
     "rebuildable": "Cache que os programas recriam sozinhos",
+    "database": "Banco de dados: o app não copia",
+}
+
+# Como importar no Windows novo o que foi exportado antes de formatar
+DATABASE_IMPORT = {
+    "mysql": "Instale o MySQL e importe o arquivo .sql em Server > Data Import, no MySQL Workbench.",
+    "mariadb": r"Instale o MariaDB, abra o Prompt de Comando na pasta bin e rode: mariadb -u root -p < PASTA\mariadb.sql",
+    "mongodb": r"Instale o MongoDB e importe pelo Compass (Add Data), ou rode: mongorestore PASTA\mongodb",
+    "postgresql": r"Instale o PostgreSQL. Um backup do pgAdmin volta em Restore; o do pg_dumpall, com: "
+                  r"psql -U postgres -f PASTA\postgres.sql",
+    "sqlserver": "Instale o SQL Server e, no Management Studio, use Restore Database com o arquivo .bak.",
+    "docker": "Instale o Docker, crie os volumes com os mesmos nomes e extraia neles os arquivos .tar.gz exportados.",
 }
 
 
@@ -119,11 +131,23 @@ def _not_included(plan: dict) -> list[dict]:
     items = []
     for item in plan.get("not_included") or []:
         reason = NOT_INCLUDED_REASONS.get(item.get("group"), "")
+        if item.get("group") == "database":
+            reason = f'{reason}. {DATABASE_IMPORT.get(item.get("engine"), "Importe o arquivo que você exportou.")}'
         if item.get("inside"):
             reason = f'{reason}. Ficou de fora mesmo com "{item["inside"]}" no backup'
         items.append({"name": item.get("name") or "", "path": item.get("path") or "",
                       "size": item.get("size") or 0, "reason": reason})
     return items
+
+
+def _checklist(plan: dict) -> list[dict]:
+    """A lista "Antes de formatar, confira", com os bancos de dados deste PC quando houver."""
+    names = [i.get("name") or "" for i in plan.get("not_included") or [] if i.get("group") == "database"]
+    if not names:
+        return BEFORE_FORMAT_CHECKLIST
+    return [{"title": "Bancos de dados",
+             "text": f"O backup não copia: {', '.join(names)}. Exporte os que você usa e guarde os arquivos no backup."},
+            *BEFORE_FORMAT_CHECKLIST]
 
 
 def _safe_json(data: dict) -> str:
@@ -178,7 +202,7 @@ def _sanitize_plan(plan: dict) -> dict:
         "bookmarks": [{"browser": str(b.get("browser") or ""), "profile": str(b.get("profile") or ""),
                        "count": b.get("count") or 0, "file": b["file"]}
                       for b in plan.get("bookmarks") or [] if b.get("file")],
-        "checklist": BEFORE_FORMAT_CHECKLIST,
+        "checklist": _checklist(plan),
         "not_included": _not_included(plan),
         "apps": {
             "auto": [{"id": p.get("id", ""), "name": p.get("name", "")} for p in apps.get("auto") or []],
@@ -331,7 +355,7 @@ _TEMPLATE = r"""<!doctype html>
         <span>Não foi salvo neste backup</span>
         <span class="badge" id="missing-count"></span>
       </h2>
-      <p class="desc">Estes itens existiam no PC e ficaram de fora. Da pasta <code>AppData</code>, só os programas reconhecidos foram salvos. Outras contas do Windows e a pasta <code>Windows.old</code> não foram verificadas.</p>
+      <p class="desc">Estes itens existiam no PC e ficaram de fora. Da pasta <code>AppData</code>, só os programas reconhecidos foram salvos. Em <code>ProgramData</code> e <code>Program Files</code>, o app só procurou bancos de dados conhecidos. Outras contas do Windows e a pasta <code>Windows.old</code> não foram verificadas.</p>
       <ul class="list" id="missing-list"></ul>
     </section>
 
@@ -501,7 +525,7 @@ _TEMPLATE = r"""<!doctype html>
         const li = el('li');
         const info = el('div');
         info.append(el('strong', '', m.name), el('p', 'small', m.reason), el('code', '', m.path));
-        li.append(info, el('span', 'badge', fmtSize(m.size)));
+        li.append(info, el('span', 'badge', m.size ? fmtSize(m.size) : 'tamanho não lido'));
         missList.append(li);
       });
     }

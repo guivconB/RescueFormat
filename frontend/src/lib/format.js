@@ -87,6 +87,7 @@ export function friendlyName(gem) {
 export const CREDENTIAL_GEMS = ['claude_code', 'ssh'];
 
 // Grupos de "O que ficou de fora", na ordem da tela. `rebuildable` só informa.
+// Os bancos de dados (`database`) têm um bloco próprio: DatabaseGroup.jsx.
 export const UNCOVERED_GROUPS = [
   {
     key: 'personal',
@@ -119,6 +120,33 @@ export const UNCOVERED_GROUPS = [
     hint: 'Não precisam de backup: os programas criam de novo quando forem usados.',
   },
 ];
+
+// Como exportar cada banco de dados. BANCO, VOLUME e PASTA são para o usuário trocar.
+export const DATABASE_EXPORT = {
+  mysql: {
+    text: 'No MySQL Workbench, abra Server > Data Export, marque seus bancos e exporte para um arquivo .sql. Pelo terminal, abra a pasta bin do MySQL e rode o comando, trocando BANCO e PASTA:',
+    command: '.\\mysqldump.exe -u root -p --routines --events --databases BANCO --result-file=PASTA\\mysql.sql',
+  },
+  mariadb: {
+    text: 'Pelo terminal, abra a pasta bin do MariaDB e rode o comando, trocando BANCO e PASTA:',
+    command: '.\\mariadb-dump.exe -u root -p --routines --events --databases BANCO --result-file=PASTA\\mariadb.sql',
+  },
+  mongodb: {
+    text: 'No MongoDB Compass, abra cada coleção e use Export Data. Para exportar tudo de uma vez, instale o MongoDB Database Tools e rode o comando, trocando PASTA:',
+    command: 'mongodump --out=PASTA\\mongodb',
+  },
+  postgresql: {
+    text: 'No pgAdmin, clique com o botão direito no banco e escolha Backup. Para exportar tudo pelo terminal, abra a pasta bin do PostgreSQL e rode o comando, trocando PASTA:',
+    command: '.\\pg_dumpall.exe -U postgres -f PASTA\\postgres.sql',
+  },
+  sqlserver: {
+    text: 'No SQL Server Management Studio, clique com o botão direito no banco, escolha Tasks > Back Up e copie o arquivo .bak para a pasta do backup.',
+  },
+  docker: {
+    text: 'Os bancos que rodam em contêineres ficam nos volumes. Pare os contêineres, veja os volumes com "docker volume ls" e rode o comando para cada um, trocando VOLUME e PASTA:',
+    command: 'docker run --rm -v VOLUME:/dados -v PASTA:/saida alpine tar czf /saida/VOLUME.tar.gz -C /dados .',
+  },
+};
 
 // Mesma regra do backend: o caminho está dentro da pasta (sem diferenciar maiúsculas)
 export function isInside(path, folder) {

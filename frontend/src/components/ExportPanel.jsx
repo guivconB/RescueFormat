@@ -13,6 +13,22 @@ const PROBLEM_TEXT = {
   not_run: 'ainda não foi copiada',
 };
 
+// Por que o backup completo ainda não está seguro, conforme o lugar em que ele foi gravado
+const LOCATION_WARNING = {
+  system: {
+    title: 'Não formate ainda: o backup seria apagado',
+    text: 'A cópia terminou, mas está no disco que será formatado. Gere o backup em outro disco ou copie a pasta inteira para um pen drive.',
+  },
+  same_disk: {
+    title: 'Falta tirar o backup do disco do Windows',
+    text: 'A cópia terminou, mas esta unidade é outra partição do mesmo disco físico do Windows. Se você apagar as partições durante a instalação, o backup vai junto. Copie a pasta inteira para um pen drive ou HD externo.',
+  },
+  unknown: {
+    title: 'Confira onde o backup está',
+    text: 'A cópia terminou, mas o Windows não informou em que disco físico esta unidade fica. Para garantir, copie a pasta inteira para um pen drive ou HD externo.',
+  },
+};
+
 export function ExportPanel({
   drives,
   destination,
@@ -25,6 +41,7 @@ export function ExportPanel({
   excludedBookmarks,
   onToggleBookmark,
   includedExtras,
+  databases,
   skipped,
   onShowSkipped,
   onExportSuccess,
@@ -105,6 +122,10 @@ export function ExportPanel({
     }
   };
 
+  const locationWarning = verification && verification.copy_complete && !verification.ready
+    ? LOCATION_WARNING[verification.location] || LOCATION_WARNING.unknown
+    : null;
+
   return (
     <form id="export-panel" className="export-container" onSubmit={submit}>
       <div className="export-grid">
@@ -159,6 +180,7 @@ export function ExportPanel({
             {drives.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.id === 'project' ? `Pasta do projeto (${d.path})` : `${d.id} ${d.label}${d.removable ? ' (removível)' : ''}`}
+                {d.windows_disk && !d.system_disk ? ' (mesmo disco do Windows)' : ''}
                 {` — ${formatSize(d.free)} livres`}
               </option>
             ))}
@@ -190,7 +212,14 @@ export function ExportPanel({
               Este local fica no disco do Windows e será apagado na formatação. Copie a pasta para um pen drive depois.
             </p>
           )}
-          {selectedDrive && !selectedDrive.removable && !selectedDrive.system_disk && (
+          {selectedDrive && selectedDrive.windows_disk && !selectedDrive.system_disk && (
+            <p className="warning-msg">
+              <AlertTriangle size={16} className="icon-inline" aria-hidden="true" />
+              Esta unidade é outra partição do disco físico do Windows. Se você apagar as partições durante a instalação, o backup
+              vai junto. Prefira um pen drive ou HD externo.
+            </p>
+          )}
+          {selectedDrive && !selectedDrive.removable && !selectedDrive.windows_disk && (
             <p className="warning-msg">
               <AlertTriangle size={16} className="icon-inline" aria-hidden="true" />
               Disco interno: confirme que ele não será formatado junto com o Windows.
@@ -254,11 +283,12 @@ export function ExportPanel({
               <h3>
                 {verification.ready
                   ? <><CheckCircle2 size={20} className="icon-inline status-ok" aria-hidden="true" />Backup verificado — pronto para formatar!</>
-                  : <><AlertTriangle size={20} className="icon-inline status-partial" aria-hidden="true" />{verification.copy_complete ? 'Não formate ainda: o backup seria apagado' : 'Falta concluir a cópia no destino'}</>}
+                  : <><AlertTriangle size={20} className="icon-inline status-partial" aria-hidden="true" />{locationWarning ? locationWarning.title : 'Falta concluir a cópia no destino'}</>}
               </h3>
-              {verification.copy_complete && !verification.ready && (
+              {locationWarning && <p className="warning-msg">{locationWarning.text}</p>}
+              {verification.copy_complete && verification.databases.length > 0 && (
                 <p className="warning-msg">
-                  A cópia terminou, mas está no disco que será formatado. Gere o backup em outro disco ou copie a pasta inteira para um pen drive.
+                  O backup não inclui estes bancos de dados: {verification.databases.join(', ')}. Confirme que você exportou os que usa.
                 </p>
               )}
               <ul className="verify-list">
@@ -292,7 +322,7 @@ export function ExportPanel({
         </div>
       )}
 
-      <BeforeFormatChecklist />
+      <BeforeFormatChecklist databases={databases} />
     </form>
   );
 }

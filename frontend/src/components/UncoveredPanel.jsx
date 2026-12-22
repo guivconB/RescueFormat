@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, FolderSearch, Search } from 'lucide-react';
 import '../uncovered.css';
 import { formatSize, friendlyName, UNCOVERED_GROUPS } from '../lib/format';
+import { DatabaseGroup } from './DatabaseGroup';
 import { PathLine } from './PathLine';
 
 const SEARCH_FROM = 8;
@@ -102,6 +103,7 @@ export function UncoveredPanel({ items, included, onSetIncluded, unselectedGems 
   const groups = UNCOVERED_GROUPS
     .map((group) => ({ group, items: items.filter((i) => i.group === group.key) }))
     .filter((g) => g.items.length > 0);
+  const databases = items.filter((i) => i.group === 'database');
   const chosenSize = sizeOf(items.filter((i) => included.includes(i.gem_id)));
 
   return (
@@ -116,6 +118,7 @@ export function UncoveredPanel({ items, included, onSetIncluded, unselectedGems 
         O backup não leva estes itens sozinho. Marque o que quiser salvar; o que ficar desmarcado se perde na formatação.
       </p>
 
+      {databases.length > 0 && <DatabaseGroup items={databases} />}
       {groups.length === 0 && <p className="uncovered-hint">Nada fora do backup no seu perfil nem na raiz do disco.</p>}
       {groups.map((g) => (
         <UncoveredGroup key={g.group.key} {...g} included={included} onSetIncluded={onSetIncluded} />
@@ -143,7 +146,8 @@ export function UncoveredPanel({ items, included, onSetIncluded, unselectedGems 
 
       <p className="uncovered-foot">
         <strong>Não listamos tudo:</strong> da pasta <code className="inline-code">AppData</code>, só os programas reconhecidos são
-        salvos. Outras contas deste Windows e a pasta <code className="inline-code">Windows.old</code> não são verificadas. Dentro das pastas copiadas, caches,{' '}
+        salvos. Em <code className="inline-code">ProgramData</code> e <code className="inline-code">Program Files</code>, o app só procura
+        bancos de dados conhecidos. Outras contas deste Windows e a pasta <code className="inline-code">Windows.old</code> não são verificadas. Dentro das pastas copiadas, caches,{' '}
         <code className="inline-code">node_modules</code> e ambientes virtuais do Python ficam de fora.
       </p>
     </section>

@@ -144,6 +144,12 @@ Caixa "Antes de formatar, confira" no painel de exportação e no guia offline:
 
 ---
 
+### Correções antes da v1.1.0 (branch `fix/bancos-e-disco-fisico`)
+- **Selo no mesmo disco físico:** uma partição `E:` no mesmo disco do `C:` recebia "pronto para formatar". Agora o app compara o disco físico, não a letra.
+- **Bancos de dados sem aviso:** `ProgramData` e `Program Files` eram pulados em silêncio. Agora MySQL, MariaDB, MongoDB, PostgreSQL, SQL Server e Docker aparecem com o passo a passo para exportar.
+
+---
+
 ## 5. Decisões para você
 As três primeiras seguiram a recomendação. A D4 continua em aberto.
 

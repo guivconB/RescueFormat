@@ -99,6 +99,33 @@
   cursor: pointer;
 }
 
+/* Bancos de dados: exigem uma ação da pessoa, por isso o destaque em âmbar */
+.uncovered-group.database h3 {
+  color: var(--accent-amber);
+}
+
+.file-list.database-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  max-height: none;
+}
+
+.database-list li {
+  min-width: 0;
+}
+
+/* O comando tem partes para trocar (BANCO, PASTA), então aparece inteiro */
+.database-list .path-tooltip {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.database-guide {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
+
 .uncovered-toggle {
   margin-bottom: 8px;
 }
