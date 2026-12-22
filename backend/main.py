@@ -458,6 +458,9 @@ def verify_backup(destination: str = Query("project", max_length=16)):
     has_scripts = all(os.path.isfile(os.path.join(export_dir, s)) for s in ("Realizar_Backup.bat", "Restaurar_Tudo.bat"))
     has_secrets_ok = (not plan.get("has_secrets")) or os.path.isfile(os.path.join(export_dir, SECRETS_NAME))
     has_log = os.path.isfile(os.path.join(export_dir, "backup.log"))
+    saved_bookmarks = plan.get("bookmarks") or []
+    missing_bookmarks = [b for b in saved_bookmarks if not os.path.isfile(
+        os.path.join(export_dir, bookmarks.FOLDER_NAME, os.path.basename(b.get("file") or "")))]
     gems_ok = finished and not problems
     if not plan.get("backup_id"):
         gems_detail = "Pacote de uma versão antiga; gere de novo e rode o Realizar_Backup.bat"
@@ -468,7 +471,7 @@ def verify_backup(destination: str = Query("project", max_length=16)):
     else:
         gems_detail = f"{copied_gems} de {len(gems)} copiadas sem erro"
     drivers_failed = bool(result) and result.get("drivers") == "failed"
-    copy_complete = gems_ok and has_scripts and has_guide and has_secrets_ok
+    copy_complete = gems_ok and has_scripts and has_guide and has_secrets_ok and not missing_bookmarks
     # Cópia completa no disco do Windows não protege nada: a formatação apagaria o backup.
     outside_system_disk = not dest["system_disk"]
     ready = copy_complete and outside_system_disk
@@ -481,6 +484,10 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         {"id": "secrets", "label": "Cofre criptografado (Segredos.enc)", "ok": has_secrets_ok,
          "detail": "Protegido com senha" if (plan.get("has_secrets") and has_secrets_ok)
          else ("Não incluído (opcional)" if not plan.get("has_secrets") else "Ausente!")},
+        {"id": "bookmarks", "label": "Favoritos do navegador", "ok": not missing_bookmarks,
+         "detail": f"{len(missing_bookmarks)} arquivo(s) ausente(s); gere o pacote de novo" if missing_bookmarks
+         else f"{len(saved_bookmarks)} perfil(is) salvo(s)" if saved_bookmarks
+         else "Nenhum incluído"},
         {"id": "gems", "label": "Pastas copiadas por Realizar_Backup.bat", "ok": gems_ok,
          "detail": gems_detail},
         {"id": "drivers", "label": "Drivers exportados (DISM)", "ok": drivers_count > 0 and not drivers_failed,

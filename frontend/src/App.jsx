@@ -16,6 +16,9 @@ function App() {
   const [mode, setMode] = useState('home');
   const [recoveryOrigin, setRecoveryOrigin] = useState('home');
   const [scanData, setScanData] = useState(null);
+  // Plano lido do backup. Fica separado da varredura: abrir "Restaurar" não pode trocar
+  // o que a tela de formatação mostra, porque a exportação usa a varredura do servidor.
+  const [savedPlan, setSavedPlan] = useState(null);
   const [formatState, setFormatState] = useState({
     hasExported: false,
     isVerified: false,
@@ -39,7 +42,7 @@ function App() {
     try {
       const payload = await loadSavedPlan();
       if (payload.status === 'success' && payload.data) {
-        setScanData(payload.data);
+        setSavedPlan(payload.data);
         setRecoveryOrigin('home');
         setMode('recovery');
       } else {
@@ -59,6 +62,8 @@ function App() {
     setMode(next);
   };
 
+  const recoveryData = recoveryOrigin === 'format' ? scanData : savedPlan;
+
   return (
     <div className="app-shell">
       <TopBar
@@ -68,10 +73,10 @@ function App() {
         hasCleanupData={Boolean(cleanupState.data)}
       />
 
-      {mode === 'recovery' && scanData ? (
+      {mode === 'recovery' && recoveryData ? (
         <RecoveryView
-          scanData={scanData}
-          onUnlocked={(secrets) => setScanData((prev) => ({ ...prev, ...secrets, has_secrets: false }))}
+          scanData={recoveryData}
+          onUnlocked={(secrets) => setSavedPlan((prev) => ({ ...prev, ...secrets, has_secrets: false }))}
           onBackToFormat={recoveryOrigin === 'format' ? () => setMode('format') : null}
         />
       ) : mode === 'cleanup' ? (

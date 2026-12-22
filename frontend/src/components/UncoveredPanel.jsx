@@ -143,7 +143,7 @@ export function UncoveredPanel({ items, included, onSetIncluded, unselectedGems 
 
       <p className="uncovered-foot">
         <strong>Não listamos tudo:</strong> da pasta <code className="inline-code">AppData</code>, só os programas reconhecidos são
-        salvos. Outras contas deste Windows não são verificadas. Dentro das pastas copiadas, caches,{' '}
+        salvos. Outras contas deste Windows e a pasta <code className="inline-code">Windows.old</code> não são verificadas. Dentro das pastas copiadas, caches,{' '}
         <code className="inline-code">node_modules</code> e ambientes virtuais do Python ficam de fora.
       </p>
     </section>

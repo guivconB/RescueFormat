@@ -211,6 +211,26 @@ def test_verify_backup_on_system_disk_is_never_ready(client, monkeypatch, system
     assert next(c for c in r["checks"] if c["id"] == "location")["ok"] is (not system_disk)
 
 
+def test_verify_backup_needs_bookmark_files(client, monkeypatch):
+    _set_system_disk(monkeypatch, False)
+    profile = os.path.join(os.environ["LOCALAPPDATA"], "Google", "Chrome", "User Data", "Default")
+    os.makedirs(profile)
+    link = {"type": "url", "name": "A", "url": "https://a.test/"}
+    with open(os.path.join(profile, "AccountBookmarks"), "w", encoding="utf-8") as f:
+        json.dump({"roots": {"bookmark_bar": {"type": "folder", "name": "Barra", "children": [link]}}}, f)
+    client.post("/api/scan", json={}, headers=TOKEN)
+    client.post("/api/export", json={}, headers=TOKEN)
+    for gid in ("pasta_documents", "android_sdk"):
+        os.makedirs(export_file(os.path.join("Pastas", gid)))
+    _write_result(pasta_documents="ok", android_sdk="ok")
+    assert _verify(client)["ready"] is True
+
+    os.remove(export_file(os.path.join("Favoritos", "Chrome - Default.html")))
+    r = _verify(client)
+    assert r["ready"] is False and r["copy_complete"] is False
+    assert next(c for c in r["checks"] if c["id"] == "bookmarks")["ok"] is False
+
+
 def test_project_destination_detects_system_disk(monkeypatch):
     monkeypatch.setattr(main, "list_drives", lambda: [])
     monkeypatch.setattr(main, "PROJECT_ROOT", r"C:\RescueFormat")

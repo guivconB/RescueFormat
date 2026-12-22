@@ -331,7 +331,7 @@ _TEMPLATE = r"""<!doctype html>
         <span>Não foi salvo neste backup</span>
         <span class="badge" id="missing-count"></span>
       </h2>
-      <p class="desc">Estes itens existiam no PC e ficaram de fora. Da pasta <code>AppData</code>, só os programas reconhecidos foram salvos. Outras contas do Windows não foram verificadas.</p>
+      <p class="desc">Estes itens existiam no PC e ficaram de fora. Da pasta <code>AppData</code>, só os programas reconhecidos foram salvos. Outras contas do Windows e a pasta <code>Windows.old</code> não foram verificadas.</p>
       <ul class="list" id="missing-list"></ul>
     </section>
 
