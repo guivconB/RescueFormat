@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import threading
 
+import databases
 from winutil import decode_output as _decode, is_reparse_dir, powershell_json as _powershell_json, run_cmd as _run
 
 # Diretórios que sabemos que são lixo (pastas pesadas que não precisam de backup)
@@ -46,7 +47,7 @@ HIDDEN_GEMS = {
 }
 
 # --- "O que ficou de fora" (find_uncovered) ---
-# Cada item não reconhecido cai num grupo; "rebuildable" só informa, não vai para o backup.
+# Cada item não reconhecido cai num grupo; "rebuildable" e "database" só informam, não vão para o backup.
 SELECTABLE_GROUPS = {"personal", "config", "partial", "cloud", "system_root"}
 
 # Pastas do perfil que os programas (ou o Windows) recriam sozinhos.
@@ -569,6 +570,26 @@ def find_uncovered(home: str, gems: list[dict], system_root: str | None = None) 
     return found
 
 
+def database_items(listed: list[dict]) -> list[dict]:
+    """Bancos de dados no formato de "O que ficou de fora". Só informam: os arquivos de um banco
+    ligado não podem ser copiados, então o usuário precisa exportar. `listed` são as gems e os
+    itens já encontrados: um banco dentro deles já aparece na tela."""
+    items = []
+    for db in databases.find_databases():
+        path = db["path"]
+        if any(_path_key(path) == _path_key(i["path"]) or _is_inside(path, i["path"]) for i in listed):
+            continue
+        items.append({"gem_id": extra_id(path), "name": db["name"], "path": path, "kind": "dir", "relative": None,
+                      "size": folder_size(path), "group": "database", "engine": db["engine"], "in_use": db["in_use"]})
+    return items
+
+
+def list_uncovered(home: str, gems: list[dict]) -> list[dict]:
+    """Tudo o que o app sabe que fica fora do backup: pastas, arquivos e bancos de dados."""
+    found = find_uncovered(home, gems)
+    return database_items(gems + found) + found
+
+
 def merge_extras(gems: list[dict], excluded_ids: set, extras: list[dict]) -> list[dict]:
     """Junta as gems marcadas com os extras escolhidos, sem copiar nada duas vezes.
 
@@ -692,7 +713,7 @@ def fast_scan(start_path, max_depth=6, on_progress=None):
     with ThreadPoolExecutor(max_workers=SCAN_STEPS) as pool:
         f_walk = pool.submit(tracked, "Arquivos e caches mapeados", walk_files, start_path, max_depth, downloads)
         f_gems = pool.submit(tracked, "Pastas de backup medidas", find_gems, home)
-        f_uncovered = pool.submit(tracked, "Pastas fora do backup listadas", find_uncovered, home, known_gems)
+        f_uncovered = pool.submit(tracked, "Pastas fora do backup listadas", list_uncovered, home, known_gems)
         f_registry = pool.submit(tracked, "Programas do Registro lidos", get_installed_apps)
         f_winget = pool.submit(tracked, "Pacotes do winget consultados", get_winget_packages)
         f_license = pool.submit(tracked, "Licença do Windows verificada", get_windows_license)

@@ -7,6 +7,7 @@ import pytest
 from conftest import FAKE_SCAN, TOKEN, export_file
 
 import cleaner
+import drives
 import main
 import offline_guide
 
@@ -97,8 +98,12 @@ def test_verify_backup_rejects_unknown_destination(client):
 
 def _set_system_disk(monkeypatch, value):
     """Finge que a pasta do projeto está (ou não) no disco do Windows, seja qual for o PC do teste."""
+    _set_location(monkeypatch, system_disk=value, windows_disk=value)
+
+
+def _set_location(monkeypatch, **location):
     original = main._destinations
-    monkeypatch.setattr(main, "_destinations", lambda: [{**d, "system_disk": value} for d in original()])
+    monkeypatch.setattr(main, "_destinations", lambda: [{**d, **location} for d in original()])
 
 
 def _verify(client):
@@ -190,9 +195,14 @@ def test_verify_backup_lifecycle(client, monkeypatch):
     assert broken["ready"] is False
 
 
-@pytest.mark.parametrize("system_disk", [True, False])
-def test_verify_backup_on_system_disk_is_never_ready(client, monkeypatch, system_disk):
-    _set_system_disk(monkeypatch, system_disk)
+@pytest.mark.parametrize("system_disk, windows_disk, location", [
+    (True, True, "system"),
+    (False, True, "same_disk"),  # outra partição: a instalação do Windows pode apagar todas
+    (False, None, "unknown"),
+    (False, False, "outside"),
+])
+def test_verify_backup_on_windows_disk_is_never_ready(client, monkeypatch, system_disk, windows_disk, location):
+    _set_location(monkeypatch, system_disk=system_disk, windows_disk=windows_disk)
     client.post("/api/scan", json={}, headers=TOKEN)
     client.post("/api/export", json={}, headers=TOKEN)
 
@@ -207,8 +217,9 @@ def test_verify_backup_on_system_disk_is_never_ready(client, monkeypatch, system
     # Cópia completa: só fica pronto se o backup sobreviver à formatação
     r = _verify(client)
     assert r["copy_complete"] is True
-    assert r["ready"] is (not system_disk)
-    assert next(c for c in r["checks"] if c["id"] == "location")["ok"] is (not system_disk)
+    assert r["location"] == location
+    assert r["ready"] is (location == "outside")
+    assert next(c for c in r["checks"] if c["id"] == "location")["ok"] is (location == "outside")
 
 
 def test_verify_backup_needs_bookmark_files(client, monkeypatch):
@@ -238,6 +249,36 @@ def test_project_destination_detects_system_disk(monkeypatch):
     assert main._destinations()[0]["system_disk"] is True
     monkeypatch.setenv("SystemDrive", "D:")
     assert main._destinations()[0]["system_disk"] is False
+
+
+# --- Disco físico de cada unidade ---------------------------------------------
+
+def _fake_disks(monkeypatch, disks, drive_type=drives.DRIVE_FIXED):
+    monkeypatch.setenv("SystemDrive", "C:")
+    monkeypatch.setattr(drives, "physical_disks", lambda d: frozenset(disks.get(d[0].upper(), ())))
+    monkeypatch.setattr(drives.ctypes.windll.kernel32, "GetDriveTypeW", lambda root: drive_type)
+
+
+def test_other_partition_of_windows_disk_is_detected(monkeypatch):
+    _fake_disks(monkeypatch, {"C": [0], "D": [1], "E": [0], "F": [0, 2]})
+    assert drives.on_windows_disk("c:\\") is True
+    assert drives.on_windows_disk("D:\\") is False
+    assert drives.on_windows_disk("E:\\") is True
+    assert drives.on_windows_disk("F:\\") is True  # volume estendido por dois discos
+
+
+@pytest.mark.parametrize("drive_type, expected", [
+    (drives.DRIVE_FIXED, None), (drives.DRIVE_REMOVABLE, False), (drives.DRIVE_REMOTE, False)])
+def test_unknown_physical_disk(monkeypatch, drive_type, expected):
+    _fake_disks(monkeypatch, {"C": [0]}, drive_type)
+    assert drives.on_windows_disk("X:\\") is expected
+
+
+def test_physical_disks_reads_the_real_system_drive():
+    system = os.environ["SystemDrive"]
+    assert drives.physical_disks(system) and drives.physical_disks(system + "\\") == drives.physical_disks(system)
+    assert drives.physical_disks(r"\\servidor\pasta") == frozenset()
+    assert all(isinstance(d["windows_disk"], bool) or d["windows_disk"] is None for d in drives.list_drives())
 
 
 # --- Abertura da pasta de backup, Firefox cache e modo executável -------------

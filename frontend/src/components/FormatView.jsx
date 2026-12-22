@@ -46,7 +46,7 @@ function FormatStepper({ hasScan, hasExported, isVerified, copyComplete }) {
       desc: isVerified
         ? 'Backup verificado — pronto para formatar!'
         : copyComplete
-          ? 'A cópia terminou, mas está no disco que será formatado'
+          ? 'A cópia terminou, mas falta guardá-la fora do disco do Windows'
           : 'Rode o script gerado e clique em verificar',
       state: isVerified ? 'done' : hasExported || copyComplete ? 'active' : 'pending',
     },
@@ -95,8 +95,9 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
   const loadDrives = async () => {
     try {
       const payload = await listDrives();
-      // Prefere pen drive/HD externo; senão outro disco; por último a pasta do projeto
+      // Prefere pen drive; senão outro disco físico; depois outra partição; por último a pasta do projeto
       const preferred = payload.drives.find((d) => d.removable)
+        || payload.drives.find((d) => d.id !== 'project' && d.windows_disk === false)
         || payload.drives.find((d) => d.id !== 'project')
         || payload.drives[0];
       patch({
@@ -296,6 +297,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
             excludedGems={excludedGems}
             excludedPackages={excludedPackages}
             includedExtras={includedExtras}
+            databases={uncovered.filter((e) => e.group === 'database')}
             skipped={scanData.uncovered ? { count: skippedItems.length, size: sumSize(skippedItems) } : null}
             onShowSkipped={showUncovered}
             bookmarks={scanData.bookmarks || []}
