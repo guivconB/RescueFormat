@@ -148,6 +148,13 @@ Caixa "Antes de formatar, confira" no painel de exportação e no guia offline:
 - **Selo no mesmo disco físico:** uma partição `E:` no mesmo disco do `C:` recebia "pronto para formatar". Agora o app compara o disco físico, não a letra.
 - **Bancos de dados sem aviso:** `ProgramData` e `Program Files` eram pulados em silêncio. Agora MySQL, MariaDB, MongoDB, PostgreSQL, SQL Server e Docker aparecem com o passo a passo para exportar.
 
+### Correções antes da v1.1.0 (direto na `main`)
+- **Selo desatualizado:** marcar algo depois de verificar mantinha o "pronto para formatar". Agora o selo compara o que está marcado com o que entrou no pacote.
+- **WSL sem aviso:** o Ubuntu aparecia só como programa que o winget reinstala, mas ele volta vazio. Agora aparece com o comando para exportar, e o guia offline ensina a importar.
+- **Outras partições:** unidades no mesmo disco físico do Windows não apareciam em lugar nenhum.
+- **FAT32:** o app avisa quando há arquivo de 4 GB ou mais e o destino não aceita.
+- **Limpeza:** pastas vazias recentes em Temp eram apagadas, e o total de instaladores contava mais do que ia para a Lixeira.
+
 ---
 
 ## 5. Decisões para você

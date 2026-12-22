@@ -7,7 +7,8 @@ RescueFormat ajuda a cuidar do PC em três situações: **só limpar** (liberar 
 ### 🌟 Features Avançadas
 - **Saúde do disco:** Mostra se o Windows aponta problema físico em algum disco antes de você formatar em vão.
 - **O que ficou de fora:** Lista pastas do seu perfil e da raiz do disco que o backup não levaria sozinho, para você decidir antes de perder algo.
-- **Bancos de dados:** Encontra MySQL, MariaDB, MongoDB, PostgreSQL, SQL Server e Docker, que o backup não copia, e ensina a exportar cada um.
+- **Bancos de dados e WSL:** Encontra MySQL, MariaDB, MongoDB, PostgreSQL, SQL Server, Docker e as distribuições do WSL, que o backup não copia, e ensina a exportar cada um.
+- **Outras partições:** Avisa quais unidades ficam no mesmo disco físico do Windows e se perdem se você apagar todas as partições na instalação.
 - **Favoritos do Chrome e do Edge:** Salva os favoritos de todos os perfis em arquivos que qualquer navegador importa.
 - **Extrator de Wi-Fi:** Captura e revela todas as senhas de Wi-Fi que seu PC já conectou.
 - **Auto-Backup de Drivers:** Exporta todos os drivers nativos da sua placa-mãe via DISM.
@@ -60,7 +61,7 @@ Ao abrir a interface no navegador (`http://localhost:5173`), escolha **Preparar 
 - 🟢 **Ouro Encontrado (Gems):** Pastas vitais de desenvolvimento (`.vscode`, `antigravity`, etc).
 - 🔵 **Arquivos Pesados:** Tudo acima de 100MB no seu PC.
 - 💻 **Programas Instalados:** Tudo o que consta no Registro do Windows.
-- 📂 **O que ficou de fora:** Pastas que o app não reconhece. As suas pastas pessoais já vêm marcadas; configurações, nuvem e itens da raiz do disco vêm desmarcados. Bancos de dados aparecem no topo, com o passo a passo para exportar: o app **não** os copia.
+- 📂 **O que ficou de fora:** Pastas que o app não reconhece. As suas pastas pessoais já vêm marcadas; configurações, nuvem e itens da raiz do disco vêm desmarcados. Bancos de dados, o Linux do WSL e outras partições do mesmo disco aparecem no topo, com o que fazer em cada caso: o app **não** os copia.
 
 Revise e **desmarque** o que não quiser levar (pastas grandes como o Android SDK já vêm desmarcadas). Os programas aparecem em duas listas: os que o winget reinstala sozinho e os que você precisa baixar à mão.
 
@@ -80,7 +81,9 @@ A pasta escolhida (`RescueFormat_Backup` no pen drive, ou `Arquivos_de_Backup_Ge
 - `Restaurar_Tudo.bat` → usado no PC formatado
 - `Instalar_Tudo.bat` → só reinstala os programas
 
-Depois de gerar, **dê duplo-clique em `Realizar_Backup.bat`** dentro dessa pasta. Quando terminar, clique em **Verificar se o backup terminou**: o app só diz que está pronto para formatar se tudo foi copiado sem erro e o backup está em outro disco físico. Outra partição do mesmo disco (um `E:` ao lado do `C:`, por exemplo) não basta, porque a instalação do Windows pode apagar todas.
+Depois de gerar, **dê duplo-clique em `Realizar_Backup.bat`** dentro dessa pasta. Quando terminar, clique em **Verificar se o backup terminou**: o app só diz que está pronto para formatar se tudo foi copiado sem erro e o backup está em outro disco físico. Outra partição do mesmo disco (um `E:` ao lado do `C:`, por exemplo) não basta, porque a instalação do Windows pode apagar todas. Se você marcar mais alguma coisa depois, o selo cai até gerar o pacote e rodar o backup de novo.
+
+Pen drive em FAT32 não aceita arquivos de 4 GB ou mais. O app avisa quando algum item marcado tem um arquivo assim: use uma unidade em exFAT ou NTFS.
 
 ⚠️ **Muito importante:** se gravou na pasta do projeto, copie-a para um HD Externo/Pen Drive antes de formatar!
 
@@ -114,4 +117,10 @@ Se quiser o guia visual, abra este projeto, inicie o `Iniciar_RescueFormat.bat` 
 cd backend
 pip install -r requirements-dev.txt
 pytest
+```
+
+```bash
+cd frontend
+npm run lint
+npm test
 ```
