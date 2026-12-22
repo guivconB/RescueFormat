@@ -3,6 +3,7 @@ import json
 import os
 import time
 
+import pytest
 from conftest import FAKE_SCAN, TOKEN, export_file
 
 import cleaner
@@ -37,6 +38,9 @@ def test_offline_guide_never_leaks_secrets_and_escapes_xss():
     assert "\\u003c/script\\u003e" in html
     assert "Restaurar_Tudo.bat" in html
     assert "PBKDF2" in html and "AES-CBC" in html
+    # Abre sem internet: nada externo é carregado (links clicáveis podem existir)
+    for external in ("<link", "@import", "url(http", 'src="http', "fetch("):
+        assert external not in html
 
 
 def test_export_creates_offline_guide_without_secrets(client):
@@ -91,6 +95,12 @@ def test_verify_backup_rejects_unknown_destination(client):
     assert client.get("/api/backup/verify?destination=Z:\\", headers=TOKEN).status_code == 400
 
 
+def _set_system_disk(monkeypatch, value):
+    """Finge que a pasta do projeto está (ou não) no disco do Windows, seja qual for o PC do teste."""
+    original = main._destinations
+    monkeypatch.setattr(main, "_destinations", lambda: [{**d, "system_disk": value} for d in original()])
+
+
 def _verify(client):
     return client.get("/api/backup/verify?destination=project", headers=TOKEN).json()
 
@@ -105,7 +115,8 @@ def _write_result(finished=True, drivers="ok", backup_id=None, **statuses):
                    "items": [{"gem_id": k, "status": v} for k, v in statuses.items()]}, f)
 
 
-def test_verify_backup_needs_successful_copy(client):
+def test_verify_backup_needs_successful_copy(client, monkeypatch):
+    _set_system_disk(monkeypatch, False)
     client.post("/api/scan", json={}, headers=TOKEN)
     client.post("/api/export", json={}, headers=TOKEN)
     for gid in ("pasta_documents", "android_sdk"):
@@ -149,10 +160,11 @@ def test_verify_backup_needs_successful_copy(client):
     assert _verify(client)["ready"] is False
 
 
-def test_verify_backup_lifecycle(client):
+def test_verify_backup_lifecycle(client, monkeypatch):
+    _set_system_disk(monkeypatch, False)
     # Antes de exportar
     empty = client.get("/api/backup/verify?destination=project", headers=TOKEN).json()
-    assert empty["exists"] is False and empty["ready"] is False
+    assert empty["exists"] is False and empty["ready"] is False and empty["copy_complete"] is False
 
     # Logo após exportar (Realizar_Backup.bat ainda não rodou)
     client.post("/api/scan", json={}, headers=TOKEN)
@@ -176,6 +188,36 @@ def test_verify_backup_lifecycle(client):
     os.remove(export_file("Segredos.enc"))
     broken = client.get("/api/backup/verify?destination=project", headers=TOKEN).json()
     assert broken["ready"] is False
+
+
+@pytest.mark.parametrize("system_disk", [True, False])
+def test_verify_backup_on_system_disk_is_never_ready(client, monkeypatch, system_disk):
+    _set_system_disk(monkeypatch, system_disk)
+    client.post("/api/scan", json={}, headers=TOKEN)
+    client.post("/api/export", json={}, headers=TOKEN)
+
+    # Cópia pendente: nenhum dos dois casos está pronto
+    r = _verify(client)
+    assert r["copy_complete"] is False and r["ready"] is False
+
+    for gid in ("pasta_documents", "android_sdk"):
+        os.makedirs(export_file(os.path.join("Pastas", gid)))
+    _write_result(pasta_documents="ok", android_sdk="ok")
+
+    # Cópia completa: só fica pronto se o backup sobreviver à formatação
+    r = _verify(client)
+    assert r["copy_complete"] is True
+    assert r["ready"] is (not system_disk)
+    assert next(c for c in r["checks"] if c["id"] == "location")["ok"] is (not system_disk)
+
+
+def test_project_destination_detects_system_disk(monkeypatch):
+    monkeypatch.setattr(main, "list_drives", lambda: [])
+    monkeypatch.setattr(main, "PROJECT_ROOT", r"C:\RescueFormat")
+    monkeypatch.setenv("SystemDrive", "c:")
+    assert main._destinations()[0]["system_disk"] is True
+    monkeypatch.setenv("SystemDrive", "D:")
+    assert main._destinations()[0]["system_disk"] is False
 
 
 # --- Abertura da pasta de backup, Firefox cache e modo executável -------------

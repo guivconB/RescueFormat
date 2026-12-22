@@ -79,7 +79,7 @@ export function ExportPanel({
     try {
       const data = await verifyBackup(destination);
       setVerification(data);
-      if (onVerified) onVerified(Boolean(data.ready));
+      if (onVerified) onVerified(Boolean(data.ready), Boolean(data.copy_complete));
     } catch (err) {
       setVerification({ error: err.message });
       if (onVerified) onVerified(false);
@@ -231,8 +231,13 @@ export function ExportPanel({
               <h3>
                 {verification.ready
                   ? <><CheckCircle2 size={20} className="icon-inline status-ok" aria-hidden="true" />Backup verificado — pronto para formatar!</>
-                  : <><AlertTriangle size={20} className="icon-inline status-partial" aria-hidden="true" />Falta concluir a cópia no destino</>}
+                  : <><AlertTriangle size={20} className="icon-inline status-partial" aria-hidden="true" />{verification.copy_complete ? 'Não formate ainda: o backup seria apagado' : 'Falta concluir a cópia no destino'}</>}
               </h3>
+              {verification.copy_complete && !verification.ready && (
+                <p className="warning-msg">
+                  A cópia terminou, mas está no disco que será formatado. Gere o backup em outro disco ou copie a pasta inteira para um pen drive.
+                </p>
+              )}
               <ul className="verify-list">
                 {verification.checks.map((c) => (
                   <li key={c.id}>

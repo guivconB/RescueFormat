@@ -25,7 +25,7 @@ function HealthIndicator({ health }) {
   );
 }
 
-function FormatStepper({ hasScan, hasExported, isVerified }) {
+function FormatStepper({ hasScan, hasExported, isVerified, copyComplete }) {
   const steps = [
     {
       num: 1,
@@ -42,8 +42,12 @@ function FormatStepper({ hasScan, hasExported, isVerified }) {
     {
       num: 3,
       title: 'Executar Realizar_Backup.bat',
-      desc: isVerified ? 'Backup verificado — pronto para formatar!' : 'Rode o script gerado e clique em verificar',
-      state: isVerified ? 'done' : hasExported ? 'active' : 'pending',
+      desc: isVerified
+        ? 'Backup verificado — pronto para formatar!'
+        : copyComplete
+          ? 'A cópia terminou, mas está no disco que será formatado'
+          : 'Rode o script gerado e clique em verificar',
+      state: isVerified ? 'done' : hasExported || copyComplete ? 'active' : 'pending',
     },
   ];
 
@@ -72,6 +76,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
   const {
     hasExported,
     isVerified,
+    copyComplete,
     excludedGems,
     excludedPackages,
     drives,
@@ -105,7 +110,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
   const startScan = async () => {
     setIsScanning(true);
     setScanProgress({ done: 0, total: 7, pct: 0, step: 'Iniciando varredura do sistema...' });
-    patch({ hasExported: false, isVerified: false });
+    patch({ hasExported: false, isVerified: false, copyComplete: false });
     try {
       const payload = await scanSystem(setScanProgress);
       if (!payload.data || !payload.data.junk) throw new Error('Retorno da API não possui os dados esperados.');
@@ -180,7 +185,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
         </div>
       </header>
 
-      <FormatStepper hasScan={Boolean(scanData)} hasExported={hasExported} isVerified={isVerified} />
+      <FormatStepper hasScan={Boolean(scanData)} hasExported={hasExported} isVerified={isVerified} copyComplete={copyComplete} />
 
       {isScanning && (
         <main>
@@ -243,8 +248,8 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
             neededSpace={neededSpace}
             excludedGems={excludedGems}
             excludedPackages={excludedPackages}
-            onExportSuccess={() => patch({ hasExported: true, isVerified: false })}
-            onVerified={(ready) => patch({ isVerified: Boolean(ready) })}
+            onExportSuccess={() => patch({ hasExported: true, isVerified: false, copyComplete: false })}
+            onVerified={(ready, copied = false) => patch({ isVerified: ready, copyComplete: copied })}
           />
         </main>
       )}
