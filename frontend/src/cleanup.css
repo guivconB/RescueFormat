@@ -451,10 +451,8 @@
   flex-wrap: wrap;
   padding: 16px 24px;
   border-radius: var(--radius-lg);
-  background: var(--surface-elevated);
+  background: var(--surface-solid);
   border: 1px solid var(--glass-border-strong);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--shadow-floating);
 }
 
