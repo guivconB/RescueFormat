@@ -1,0 +1,147 @@
+/* "O que ficou de fora": painel de itens que o backup não leva sozinho */
+.section.uncovered-panel {
+  height: auto;
+  max-height: none;
+  scroll-margin-top: 112px;
+}
+
+.uncovered-panel:focus {
+  outline: none;
+}
+
+.uncovered-panel:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 4px;
+}
+
+.uncovered-group {
+  padding: 20px 0;
+  border-top: 1px solid var(--glass-border);
+}
+
+.uncovered-group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 16px;
+  flex-wrap: wrap;
+}
+
+.uncovered-group h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--text-primary);
+}
+
+.uncovered-count {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.uncovered-hint {
+  margin: 4px 0 12px;
+  max-width: 75ch;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.file-list.uncovered-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  max-height: 420px;
+}
+
+.uncovered-list li {
+  min-width: 0;
+}
+
+.uncovered-list .friendly-title {
+  overflow-wrap: anywhere;
+}
+
+/* Desmarcado continua legível: é justamente o que a pessoa precisa conferir */
+.uncovered-off .friendly-title {
+  color: var(--text-secondary);
+}
+
+.uncovered-static {
+  cursor: default;
+}
+
+.uncovered-names {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.section > .uncovered-foot {
+  margin: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--glass-border);
+  font-size: 0.88rem;
+}
+
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  color: var(--accent-blue);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.uncovered-toggle {
+  margin-bottom: 8px;
+}
+
+.uncovered-toggle svg {
+  transition: transform var(--transition-fast);
+}
+
+.uncovered-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.credential-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--accent-amber);
+  font-size: 0.82rem;
+}
+
+.credential-note svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.skipped-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.skipped-line > svg {
+  color: var(--accent-amber);
+}
+
+/* No celular a barra do topo quebra em várias linhas */
+@media (max-width: 640px) {
+  .section.uncovered-panel {
+    scroll-margin-top: 192px;
+  }
+}

@@ -165,22 +165,27 @@ if (-not $DryRun) { Wait-AppsClosed }
 foreach ($gem in $plan.gems) {
     $src = Join-Path $root ('Pastas\' + $gem.gem_id)
     $target = Get-RestoreTarget $gem
-    if (-not (Test-Path -LiteralPath $src)) { Write-Host "$($gem.gem_id): não está no backup, pulando." -ForegroundColor Yellow; continue }
-    if (-not $target) { Write-Host "$($gem.gem_id): sem destino conhecido, copie à mão de $src" -ForegroundColor Yellow; continue }
+    $label = if ($gem.name) { [string]$gem.name } else { [string]$gem.gem_id }
+    if (-not (Test-Path -LiteralPath $src)) { Write-Host "${label}: não está no backup, pulando." -ForegroundColor Yellow; continue }
+    if (-not $target) { Write-Host "${label}: sem destino automático (ficava em $($gem.path)), copie à mão de $src" -ForegroundColor Yellow; continue }
 
-    if ($DryRun) { Write-Host "$($gem.gem_id): $src -> $target"; continue }
-    Write-Host "Restaurando $($gem.gem_id)..." -NoNewline
+    if ($DryRun) { Write-Host "${label}: $src -> $target"; continue }
+    Write-Host "Restaurando $label..." -NoNewline
     if ($gem.kind -eq 'file') {
         try {
             New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
             Copy-Item -LiteralPath (Join-Path $src (Split-Path $gem.path -Leaf)) -Destination $target -Force
             Write-Host ' ok' -ForegroundColor Green
-        } catch { $failed += $gem.gem_id; Write-Host ' falhou' -ForegroundColor Red }
+        } catch { $failed += $label; Write-Host ' falhou' -ForegroundColor Red }
     } else {
         # Sem /MIR: nunca apaga nada que já exista no PC novo
         $rcArgs = @($src, $target.TrimEnd('\'), '/E', '/COPY:DAT', '/R:1', '/W:1', '/XJ', '/NP', '/NFL', '/NDL', "/LOG+:$log")
+        # Partes desmarcadas podem ter sobrado de um backup anterior na mesma pasta: não restaurar
+        $base = ([string]$gem.path).TrimEnd('\')
+        $skip = @($gem.exclude | Where-Object { $_ } | ForEach-Object { $src + ([string]$_).TrimEnd('\').Substring($base.Length) })
+        if ($skip.Count -gt 0) { $rcArgs += @('/XD') + $skip + @('/XF') + $skip }
         & robocopy @rcArgs | Out-Null
-        if ($LASTEXITCODE -ge 8) { $failed += $gem.gem_id; Write-Host ' falhou (veja restauracao.log)' -ForegroundColor Red }
+        if ($LASTEXITCODE -ge 8) { $failed += $label; Write-Host ' falhou (veja restauracao.log)' -ForegroundColor Red }
         else { Write-Host ' ok' -ForegroundColor Green }
     }
 }

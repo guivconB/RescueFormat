@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { AlertTriangle, ArrowDown, Check, HardDrive, HelpCircle, IdCard, Shield, Stethoscope } from 'lucide-react';
-import { formatSize, licenseText } from '../lib/format';
+import { formatSize, isInside, licenseText } from '../lib/format';
 import { listDrives, scanSystem } from '../services/api';
 import { ExportPanel } from './ExportPanel';
 import { ScanDashboard, ScanSkeleton } from './ScanDashboard';
 import { useToast } from './Toast';
+import { UncoveredPanel } from './UncoveredPanel';
 
 function HealthIndicator({ health }) {
   const status = ['ok', 'warning'].includes(health.status) ? health.status : 'unknown';
@@ -80,6 +81,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
     excludedGems,
     excludedPackages,
     excludedBookmarks,
+    includedExtras,
     drives,
     driversReserve,
     destination,
@@ -110,7 +112,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
 
   const startScan = async () => {
     setIsScanning(true);
-    setScanProgress({ done: 0, total: 7, pct: 0, step: 'Iniciando varredura do sistema...' });
+    setScanProgress({ done: 0, total: 8, pct: 0, step: 'Iniciando varredura do sistema...' });
     patch({ hasExported: false, isVerified: false, copyComplete: false });
     try {
       const payload = await scanSystem(setScanProgress);
@@ -121,6 +123,8 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
         excludedGems: payload.data.gems.filter((g) => g.optional).map((g) => g.gem_id),
         excludedPackages: [],
         excludedBookmarks: [],
+        // Pastas suas que o app não reconhece começam marcadas: esquecer custa o dado
+        includedExtras: (payload.data.uncovered || []).filter((e) => e.group === 'personal').map((e) => e.gem_id),
       });
       loadDrives();
     } catch (err) {
@@ -146,13 +150,45 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
     patch({ excludedPackages: selectAll ? [] : scanData.apps.auto.map((p) => p.id) });
   };
 
+  const setExtras = (ids, include) => {
+    patch((prev) => ({
+      includedExtras: include
+        ? [...new Set([...prev.includedExtras, ...ids])]
+        : prev.includedExtras.filter((id) => !ids.includes(id)),
+    }));
+  };
+
+  const showUncovered = () => {
+    const el = document.getElementById('uncovered-panel');
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.focus({ preventScroll: true });
+  };
+
   const scrollToExport = () => {
     const el = document.getElementById('export-panel');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const selectedGems = scanData ? scanData.gems.filter((g) => !excludedGems.includes(g.gem_id)) : [];
-  const selectedSize = selectedGems.reduce((sum, g) => sum + (g.size || 0), 0);
+  const uncovered = (scanData && scanData.uncovered) || [];
+  const selectedExtras = uncovered.filter((e) => includedExtras.includes(e.gem_id));
+  const sumSize = (items) => items.reduce((sum, i) => sum + (i.size || 0), 0);
+  // O tamanho de um extra não inclui as pastas reconhecidas dentro dele, então a soma não conta nada duas vezes
+  const gemsSize = sumSize(selectedGems);
+  const selectedSize = gemsSize + sumSize(selectedExtras);
+  const selectedCount = selectedGems.length + selectedExtras.length;
+  const unselectedGems = scanData
+    ? scanData.gems.filter((g) => excludedGems.includes(g.gem_id)).map((g) => ({
+      ...g,
+      inside: selectedExtras.find((e) => e.kind === 'dir' && isInside(g.path, e.path)),
+    }))
+    : [];
+  // Caches que se recriam aparecem na lista, mas não entram na contagem do aviso
+  const skippedItems = [
+    ...uncovered.filter((e) => e.group !== 'rebuildable' && !includedExtras.includes(e.gem_id)),
+    ...unselectedGems,
+  ];
   const neededSpace = selectedSize + driversReserve;
   const autoCount = scanData && scanData.apps ? scanData.apps.auto.length - excludedPackages.length : 0;
   const selectedDrive = drives.find((d) => d.id === destination);
@@ -219,13 +255,22 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
             onTogglePackage={toggleKey('excludedPackages')}
             onToggleAllGems={toggleAllGems}
             onToggleAllPackages={toggleAllPackages}
-            selectedSize={selectedSize}
+            selectedSize={gemsSize}
             onOpenCleanup={onCleanup}
           />
 
+          {scanData.uncovered && (
+            <UncoveredPanel
+              items={uncovered}
+              included={includedExtras}
+              onSetIncluded={setExtras}
+              unselectedGems={unselectedGems}
+            />
+          )}
+
           <div className="run-bar">
             <p>
-              Backup selecionado: <strong>{formatSize(selectedSize) || '0 KB'}</strong> ({selectedGems.length} {selectedGems.length === 1 ? 'pasta' : 'pastas'})
+              Backup selecionado: <strong>{formatSize(selectedSize) || '0 KB'}</strong> ({selectedCount} {selectedCount === 1 ? 'item' : 'itens'})
               {' · '}
               <strong>{autoCount}</strong> {autoCount === 1 ? 'programa' : 'programas'} via winget
               {selectedDrive && (
@@ -250,6 +295,9 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
             neededSpace={neededSpace}
             excludedGems={excludedGems}
             excludedPackages={excludedPackages}
+            includedExtras={includedExtras}
+            skipped={scanData.uncovered ? { count: skippedItems.length, size: sumSize(skippedItems) } : null}
+            onShowSkipped={showUncovered}
             bookmarks={scanData.bookmarks || []}
             excludedBookmarks={excludedBookmarks}
             onToggleBookmark={toggleKey('excludedBookmarks')}

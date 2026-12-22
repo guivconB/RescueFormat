@@ -20,6 +20,7 @@ function App() {
     hasExported: false,
     isVerified: false,
     copyComplete: false,
+    includedExtras: [],
     excludedGems: [],
     excludedPackages: [],
     excludedBookmarks: [],
