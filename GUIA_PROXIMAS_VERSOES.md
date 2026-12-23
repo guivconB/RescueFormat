@@ -9,7 +9,7 @@ As medidas marcadas com 📏 vieram de um PC real de desenvolvedor, em 22/12/202
 | Versão | Tema | Entrega principal |
 |---|---|---|
 | **v1.2** ✅ | Nada para trás | Verificação dos projetos Git e memória dos agentes de IA |
-| **v1.3** | Backup dentro do app | Progresso, pausa, cópia só do que mudou |
+| **v1.3** ✅ | Backup dentro do app | Progresso, pausa, cópia só do que mudou |
 | **v1.4** | Tudo no lugar | Catálogo de configurações por programa e contexto para o agente |
 | **v1.5** | Ambiente de dev completo | Bancos, WSL e repositórios restaurados, e integração por MCP |
 | **v2.0** | Formatação de ponta a ponta | Pen drive que instala e restaura, e tela inicial com o estado do PC |
@@ -94,6 +94,25 @@ O backup já copia a pasta inteira quando ela está marcada (menos `node_modules
 ---
 
 ## 2. v1.3: backup dentro do app
+
+> **Implementada em 23/12/2026.** Decisões tomadas:
+> - **Motor:** o botão usa um motor em Python, e o `Realizar_Backup.bat` continua com o robocopy. Um teste automático exige o mesmo resultado dos dois.
+> - **Versões anteriores:** em `Versoes_Anteriores\<data>`, no próprio destino, por 90 dias e até 10% do disco (máximo de 50 GB). O `.bat` não guarda versões.
+> - **Arquivo apagado do PC:** continua no backup e volta na restauração.
+> - **Automático:** só com o app aberto, com aviso de 30 s, "Começar" e "Agora não".
+> - **Drivers:** o app abre o `Dism.exe` do Windows como administrador. Se a pessoa recusar, o backup segue sem eles.
+> - **Amostragem:** até 300 arquivos ou 2 GB, com pelo menos 1 por item. Diferença derruba o selo.
+> - **Retomada:** o arquivo que estava no meio recomeça do zero. O resto não é copiado de novo.
+>
+> **Ficou para a v1.3.1:** backup automático com o app em segundo plano. O app não deve mudar a inicialização do Windows: ele ensina a criar o atalho.
+>
+> **Falta testar:**
+> - puxar um HD de verdade no meio da cópia (os testes simulam a perda do disco e o encerramento do processo);
+> - o pedido de administrador e a exportação real dos drivers;
+> - pastas do OneDrive com arquivos que estão só na nuvem;
+> - pen drives em FAT32 e exFAT (os testes simulam a data arredondada);
+> - o executável único gerado com esta versão.
+
 **Problema:** a pessoa sai do app, roda um `.bat` e volta para verificar. É a parte mais frágil do uso atual.
 
 1. Botão **Fazer backup agora**, com progresso por item, velocidade, pausa e retomada. O `Realizar_Backup.bat` continua existindo como alternativa.

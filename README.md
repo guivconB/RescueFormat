@@ -13,8 +13,13 @@ RescueFormat ajuda a cuidar do PC em três situações: **só limpar** (liberar 
 - **Outras partições:** Avisa quais unidades ficam no mesmo disco físico do Windows e se perdem se você apagar todas as partições na instalação.
 - **Favoritos do Chrome e do Edge:** Salva os favoritos de todos os perfis em arquivos que qualquer navegador importa.
 - **Extrator de Wi-Fi:** Captura e revela todas as senhas de Wi-Fi que seu PC já conectou.
-- **Auto-Backup de Drivers:** Exporta todos os drivers nativos da sua placa-mãe via DISM.
-- **Backup e restauração em um clique:** Gera scripts que copiam as pastas escolhidas (robocopy), exportam drivers e, no PC formatado, devolvem tudo ao lugar e reinstalam os programas via `winget`.
+- **Auto-Backup de Drivers:** Exporta os drivers instalados no Windows via DISM.
+- **Backup dentro do app:** O botão **Fazer backup agora** copia as pastas escolhidas com progresso, velocidade, pausa e retomada. Se o HD desconectar, a cópia continua de onde parou quando ele voltar.
+- **Só o que mudou, com versões anteriores:** Os próximos backups copiam apenas os arquivos novos ou alterados e guardam a versão antiga por até 90 dias.
+- **Backup ao conectar o HD:** Opcional, por disco. Com o app aberto, ele avisa e espera 30 segundos antes de copiar.
+- **Conferência do conteúdo:** Depois da cópia, o app compara o conteúdo de uma amostra dos arquivos com o original.
+- **Perfis prontos:** Dev, Gamer e Estudante ajustam a seleção de uma vez, e dá para desfazer.
+- **Restauração em um clique:** No PC formatado, um script devolve tudo ao lugar e reinstala os programas via `winget`.
 - **Cofre criptografado:** Senhas de Wi-Fi, a chave do Windows e os servidores MCP dos agentes ficam em `Segredos.enc`, protegidas por uma senha sua.
 
 ## 📋 Requisitos
@@ -51,7 +56,7 @@ Na tela inicial, escolha **Só limpar o PC** e clique em **Analisar o PC**. A an
 - **Limpeza de administrador:** ponto de restauração, Temp do Windows, Windows Update, DISM e verificação de arquivos do sistema, num script que pede confirmação do Windows.
 - **O que deixa o PC lento:** memória e arquivo de paginação, programas que iniciam com o Windows (inclusive entradas quebradas), serviços sempre ligados, Inicialização Rápida e os erros mais frequentes do log, cada um com explicação e tutorial.
 
-Marque o que quiser, clique em **Simular limpeza**, confira a lista e confirme. No final aparece quanto foi liberado em cada disco, e um relatório fica salvo em `Arquivos_de_Backup_Gerados/`. Arquivos em uso são pulados, e o navegador precisa estar fechado para limpar o cache dele.
+Marque o que quiser, clique em **Simular limpeza**, confira a lista e confirme. No final aparece quanto foi liberado em cada disco, e um relatório fica salvo em `Arquivos_de_Backup_Gerados/`. A lista **Limpezas anteriores** mostra o que cada uma liberou. Arquivos em uso são pulados, e o navegador precisa estar fechado para limpar o cache dele.
 
 ---
 
@@ -67,13 +72,17 @@ Ao abrir a interface no navegador (`http://localhost:5173`), escolha **Preparar 
 - 🔀 **Projetos Git:** O que ainda não foi enviado ao servidor. A comparação usa o último contato de cada projeto com ele, e o app não faz commit nem push.
 - 🤖 **Agentes de IA:** O que será salvo de cada um, com um pedido pronto para o agente passar a memória a limpo antes de você formatar.
 
+Se quiser um ponto de partida, escolha um **perfil pronto** (Dev, Gamer ou Estudante). Ele mostra o que mudou na seleção e pode ser desfeito.
+
 Revise e **desmarque** o que não quiser levar (pastas grandes como o Android SDK já vêm desmarcadas). Os programas aparecem em duas listas: os que o winget reinstala sozinho e os que você precisa baixar à mão.
 
 No final da página:
 1. Escolha uma senha para proteger as senhas de Wi-Fi, a chave do Windows e os servidores MCP (opcional, mas sem ela esses dados não são salvos).
 2. Escolha **onde gravar** o backup (pen drive, HD externo ou a pasta do projeto). O app confere se há espaço.
 3. Confira os perfis de **favoritos** e a lista **"Antes de formatar, confira"** (senhas do navegador **não** entram no backup).
-4. Clique em **"Gerar Scripts de Backup e Restauração"**.
+4. Clique em **Fazer backup agora**. Se você deixou os drivers marcados, o Windows pede permissão de administrador só para exportá-los.
+
+Dá para pausar, parar e continuar depois. Se o HD desconectar, conecte-o de novo e a cópia segue sozinha, mesmo que a letra da unidade mude. Só o arquivo que estava no meio recomeça do zero. Mantenha a janela do app aberta: fechar a página do navegador não interrompe a cópia, mas fechar o app sim.
 
 A pasta escolhida (`RescueFormat_Backup` no pen drive, ou `Arquivos_de_Backup_Gerados` no projeto) recebe:
 - `Format_Master_Plan.json` (a memória do sistema)
@@ -82,11 +91,17 @@ A pasta escolhida (`RescueFormat_Backup` no pen drive, ou `Arquivos_de_Backup_Ge
 - `Favoritos\` (um arquivo HTML por perfil do Chrome e do Edge)
 - `Memoria_dos_Agentes\` (a memória dos agentes de IA em texto simples, um arquivo por projeto; também abre no Obsidian)
 - `Guia_de_Sobrevivencia.html` → guia visual offline (abre com duplo-clique no navegador, sem Python nem Node, com checklist e abertura local do cofre `Segredos.enc`)
-- `Realizar_Backup.bat` → copia as pastas marcadas para `Pastas\` e exporta os drivers (pede permissão de administrador)
+- `Pastas\` (a cópia das suas pastas) e `Drivers\`
+- `Versoes_Anteriores\` (os arquivos que foram trocados por uma versão mais nova, separados por data; ficam até 90 dias e até 10% do disco, com máximo de 50 GB)
+- `Realizar_Backup.bat` → alternativa ao botão: copia as pastas marcadas para `Pastas\` e exporta os drivers (pede permissão de administrador)
 - `Restaurar_Tudo.bat` → usado no PC formatado
 - `Instalar_Tudo.bat` → só reinstala os programas
 
-Depois de gerar, **dê duplo-clique em `Realizar_Backup.bat`** dentro dessa pasta. Quando terminar, clique em **Verificar se o backup terminou**: o app só diz que está pronto para formatar se tudo foi copiado sem erro e o backup está em outro disco físico. Outra partição do mesmo disco (um `E:` ao lado do `C:`, por exemplo) não basta, porque a instalação do Windows pode apagar todas. Se você marcar mais alguma coisa depois, o selo cai até gerar o pacote e rodar o backup de novo.
+Quando a cópia termina, o app verifica o backup sozinho. Ele só diz que está pronto para formatar se tudo foi copiado sem erro, se a amostra conferida é igual ao original e se o backup está em outro disco físico. Outra partição do mesmo disco (um `E:` ao lado do `C:`, por exemplo) não basta, porque a instalação do Windows pode apagar todas. Se você marcar mais alguma coisa depois, o selo cai até fazer o backup de novo.
+
+**Prefere copiar sem o app?** Clique em **Só gerar o pacote**, dê duplo-clique em `Realizar_Backup.bat` na pasta de destino e, no fim, clique em **Verificar o backup**. Esse caminho não guarda versões anteriores nem confere o conteúdo por amostragem.
+
+**Nos próximos backups**, a tela **Preparar formatação** mostra os discos que já têm um backup deste PC. **Atualizar backup** copia só o que mudou, sem mapear de novo. Marque **Fazer backup ao conectar este disco** para o app avisar e começar sozinho. Antes de formatar de verdade, mapeie de novo: é assim que pastas e programas novos entram no backup. Um arquivo que você apagou do PC continua no backup e volta na restauração.
 
 O selo também não aparece enquanto houver um projeto Git com trabalho pendente **fora** do backup. Faça o push ou inclua a pasta, e verifique outra vez.
 
