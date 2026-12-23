@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 import agents
+import backup_job
 import bookmarks
 import cleaner
 import cleanup_actions
@@ -28,11 +29,11 @@ SCRIPTS_DIR = (
     else os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts")
 )
 FRONTEND_DIST = os.path.join(BUNDLE_ROOT, "frontend", "dist")
-PLAN_NAME = "Format_Master_Plan.json"
+PLAN_NAME = backup_job.PLAN_NAME
 SECRETS_NAME = "Segredos.enc"
 PROGRAMS_NAME = "programas.json"
 GUIDE_NAME = "Guia_de_Sobrevivencia.html"
-RESULT_NAME = "Resultado_Backup.json"  # gravado pelo backup.ps1
+RESULT_NAME = "Resultado_Backup.json"  # gravado pelo backup.ps1 e pelo backup_engine.py
 # Espaço reservado para os drivers exportados pelo DISM
 DRIVERS_RESERVE = 2 * 1024**3
 
@@ -89,6 +90,11 @@ class _ScanJob:
 
 _scan_job = _ScanJob()
 _cleanup_job = _ScanJob()
+_backup_job = backup_job.BackupJob()
+
+
+def _registry() -> backup_job.Registry:
+    return backup_job.Registry(os.path.join(DEFAULT_EXPORT_DIR, backup_job.REGISTRY_NAME))
 
 
 class ScanRequest(BaseModel):
@@ -133,6 +139,12 @@ class RepoOpenRequest(BaseModel):
     repo_id: str = Field(..., min_length=1, max_length=64)
 
 
+class BackupStartRequest(BaseModel):
+    destination: str = Field(..., max_length=16)
+    # A pessoa viu a lista de programas abertos e quis continuar assim mesmo
+    ignore_open_apps: bool = False
+
+
 class BackupOpenRequest(BaseModel):
     destination: str | None = Field(None, max_length=16)
 
@@ -175,6 +187,13 @@ def start_scan_directory(req: ScanRequest):
 def get_scan_status():
     """Devolve o progresso atual da varredura de pré-formatação."""
     return _scan_job.snapshot()
+
+
+def _destination(destination_id: str) -> dict:
+    found = next((d for d in _destinations() if d["id"] == destination_id), None)
+    if found is None:
+        raise HTTPException(400, "Destino inválido. Atualize a lista de unidades e escolha de novo.")
+    return found
 
 
 def _destinations() -> list[dict]:
@@ -331,9 +350,9 @@ def export_plan(req: ExportRequest):
     if password and len(password) < vault.MIN_PASSWORD_LENGTH:
         raise HTTPException(400, f"A senha precisa ter pelo menos {vault.MIN_PASSWORD_LENGTH} caracteres.")
 
-    destination = next((d for d in _destinations() if d["id"] == req.destination), None)
-    if destination is None:
-        raise HTTPException(400, "Destino inválido. Atualize a lista de unidades e escolha de novo.")
+    if _backup_job.active:  # trocaria o plano no meio da cópia
+        raise HTTPException(409, "Há um backup em andamento. Espere terminar ou pare antes de gerar outro pacote.")
+    destination = _destination(req.destination)
     export_dir = destination["path"]
 
     excluded_gems = set(req.excluded_gems)
@@ -383,6 +402,7 @@ def export_plan(req: ExportRequest):
             json.dump(plan, f, indent=4, ensure_ascii=False)
         offline_guide.write_guide(os.path.join(export_dir, GUIDE_NAME), plan)
         _copy_scripts(export_dir)
+        _registry().remember(destination, plan)
     except OSError as e:
         raise HTTPException(500, f"Não foi possível gravar em {export_dir}: {e}")
 
@@ -395,7 +415,7 @@ def export_plan(req: ExportRequest):
     if programs is None:
         notes.append("lista do winget não gerada (winget indisponível)")
     notes += bookmark_notes
-    message = f"Plano exportado em {export_dir}. Agora execute Realizar_Backup.bat nessa pasta"
+    message = f"Plano exportado em {export_dir}. Agora falta copiar os arquivos"
     if notes:
         message += " (" + "; ".join(notes) + ")"
     return {
@@ -480,7 +500,7 @@ def get_cleanup_scan_status():
 
 
 def _read_backup_result(export_dir: str, plan: dict) -> dict | None:
-    """Resultado gravado pelo backup.ps1, ou None se não há um válido para este plano."""
+    """Resultado gravado pela cópia, ou None se não há um válido para este plano."""
     try:
         with open(os.path.join(export_dir, RESULT_NAME), "r", encoding="utf-8") as f:
             result = json.load(f)
@@ -499,12 +519,51 @@ _LOCATION_DETAILS = {
 }
 
 
+@app.post("/api/backup/start")
+def start_backup(req: BackupStartRequest):
+    """Copia para o destino o último pacote gerado para ele. Continua de onde parou, se for o caso."""
+    if _backup_job.active:
+        return {"status": "running"}
+    destination = _destination(req.destination)
+    package = _registry().find(destination)
+    if package is None:
+        raise HTTPException(409, "O pacote deste destino não foi gerado neste PC por esta versão. Gere o pacote de novo.")
+    if not req.ignore_open_apps:
+        apps = backup_job.open_apps()
+        if apps:
+            return {"status": "apps_open", "apps": apps}
+    started = _backup_job.start(destination, package, _registry(), _destinations)
+    return {"status": "started" if started else "running"}
+
+
+@app.get("/api/backup/status")
+def get_backup_status():
+    """Andamento do backup, item por item."""
+    return _backup_job.snapshot()
+
+
+@app.post("/api/backup/pause")
+def pause_backup():
+    _backup_job.pause()
+    return _backup_job.snapshot()
+
+
+@app.post("/api/backup/resume")
+def resume_backup():
+    _backup_job.resume()
+    return _backup_job.snapshot()
+
+
+@app.post("/api/backup/stop")
+def stop_backup():
+    _backup_job.stop()
+    return _backup_job.snapshot()
+
+
 @app.get("/api/backup/verify")
 def verify_backup(destination: str = Query("project", max_length=16)):
-    """Confere se o pacote gerado e a execução de Realizar_Backup.bat estão completos."""
-    dest = next((d for d in _destinations() if d["id"] == destination), None)
-    if dest is None:
-        raise HTTPException(400, "Destino inválido.")
+    """Confere se o pacote gerado e a cópia, feita pelo app ou pelo Realizar_Backup.bat, estão completos."""
+    dest = _destination(destination)
     export_dir = dest["path"]
     plan_path = os.path.join(export_dir, PLAN_NAME)
     if not os.path.isfile(plan_path):
@@ -521,7 +580,7 @@ def verify_backup(destination: str = Query("project", max_length=16)):
     # Sem a seleção gravada não dá para saber se o pacote tem tudo o que está marcado na tela
     outdated_package = not plan.get("backup_id") or not isinstance(plan.get("selection"), dict)
     # A pasta existir não prova nada: a cópia pode ter parado no meio. Só vale o que
-    # o backup.ps1 registrou como copiado sem erro nesta exportação.
+    # a cópia registrou como feito sem erro nesta exportação.
     gems = plan.get("gems") or []
     result = _read_backup_result(export_dir, plan)
     finished = bool(result and result.get("finished") is True)
@@ -557,9 +616,9 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         os.path.join(export_dir, bookmarks.FOLDER_NAME, os.path.basename(b.get("file") or "")))]
     gems_ok = finished and not problems and not outdated_package
     if outdated_package:
-        gems_detail = "Pacote de uma versão antiga; gere de novo e rode o Realizar_Backup.bat"
+        gems_detail = "Pacote de uma versão antiga; gere de novo e faça o backup"
     elif result is None:
-        gems_detail = "Rode o Realizar_Backup.bat desta exportação"
+        gems_detail = "Ainda não copiadas nesta exportação"
     elif not finished:
         gems_detail = f"{copied_gems} de {len(gems)} copiadas; o backup ainda está rodando ou foi interrompido"
     else:
@@ -584,7 +643,7 @@ def verify_backup(destination: str = Query("project", max_length=16)):
          "detail": f"{len(missing_bookmarks)} arquivo(s) ausente(s); gere o pacote de novo" if missing_bookmarks
          else f"{len(saved_bookmarks)} perfil(is) salvo(s)" if saved_bookmarks
          else "Nenhum incluído"},
-        {"id": "gems", "label": "Pastas copiadas por Realizar_Backup.bat", "ok": gems_ok,
+        {"id": "gems", "label": "Pastas copiadas", "ok": gems_ok,
          "detail": gems_detail},
         {"id": "drivers", "label": "Drivers exportados (DISM)", "ok": drivers_count > 0 and not drivers_failed,
          "detail": "A exportação falhou; rode o backup de novo" if drivers_failed
@@ -598,6 +657,8 @@ def verify_backup(destination: str = Query("project", max_length=16)):
     return {
         "status": "success",
         "exists": True,
+        # O botão do app só copia pacotes gerados neste PC
+        "can_copy": not outdated_package and _registry().find(dest) is not None,
         "ready": ready,
         "selection": None if outdated_package else plan["selection"],
         "copy_complete": copy_complete,
@@ -681,10 +742,7 @@ def open_cleanup_item(req: CleanupOpenRequest):
 def open_backup_folder(req: BackupOpenRequest):
     """Abre no Explorador a pasta de backup (destino selecionado ou backup carregado)."""
     if req.destination is not None:
-        dest = next((d for d in _destinations() if d["id"] == req.destination), None)
-        if dest is None:
-            raise HTTPException(400, "Destino inválido.")
-        target_dir = dest["path"]
+        target_dir = _destination(req.destination)["path"]
     else:
         target_dir = _loaded_dir or DEFAULT_EXPORT_DIR
     if not os.path.isdir(target_dir):

@@ -119,7 +119,7 @@ def _plain(path: str) -> str:
 
 
 def _reason(error: Exception) -> str:
-    return (getattr(error, "strerror", None) or str(error)).strip()
+    return (getattr(error, "strerror", None) or str(error)).strip().rstrip(".")
 
 
 def _same(size: int, mtime_ns: int, old_size: int, old_mtime_ns: int) -> bool:
@@ -372,12 +372,13 @@ class BackupEngine:
             if not same:
                 self._require_real_folder(os.path.dirname(target))
                 copier.remove(target)
+        self.suspects = []
 
     def _check_space(self) -> None:
         needed = sum(item.new_bytes for item in self.items)
         free = shutil.disk_usage(self.root).free
         if needed > free:
-            raise DiskFull(f"faltam {(needed - free) / 1024**3:.1f} GB no destino")
+            raise DiskFull(f"faltam {(needed - free) / 1024**3:.1f} GB")
 
     # --- Cópia --------------------------------------------------------------------
 

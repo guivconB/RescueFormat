@@ -23,6 +23,13 @@ def _volume_info(root: str) -> tuple[str, str]:
     return (label.value, filesystem.value) if ok else ("", "")
 
 
+def volume_id(root: str) -> str | None:
+    """Número de série do volume. É ele que identifica o HD: a letra pode mudar a cada conexão."""
+    serial = wintypes.DWORD()
+    ok = ctypes.windll.kernel32.GetVolumeInformationW(root, None, 0, ctypes.byref(serial), None, None, None, 0)
+    return f"{serial.value:08X}" if ok and serial.value else None
+
+
 def max_file_size(root: str) -> int | None:
     """Maior arquivo que a unidade aceita, ou None se não houver limite que atrapalhe."""
     return FAT_MAX_FILE if _volume_info(root)[1].upper() in ("FAT", "FAT32") else None
@@ -121,6 +128,7 @@ def list_drives() -> list[dict]:
             continue
         drives.append({
             "id": root,
+            "volume": volume_id(root),
             "label": _volume_info(root)[0] or ("Disco removível" if drive_type == DRIVE_REMOVABLE else "Disco local"),
             "path": os.path.join(root, BACKUP_FOLDER_NAME),
             "free": usage.free,
