@@ -124,6 +124,9 @@ def test_same_result_as_the_bat(home, tmp_path):  # noqa: F811
     assert "gitconfig\\.gitconfig" in copied  # item de um arquivo só
     assert any(name.endswith("longo.txt") for name in copied) and not any("atalho" in name for name in copied)
     bat, app = _result(by_bat), _result(by_app)
+    # Os drivers ficam fora da comparação: o .bat só exporta como administrador (é assim no CI), e no app
+    # quem exporta é o DriverExport, não o motor
+    assert (bat.pop("drivers"), app["drivers"]) in [("ok", "skipped"), ("skipped", "skipped")]
     assert {k: app[k] for k in bat} == bat
     assert sorted(p.name for p in by_app.iterdir()) == ["Pastas", "Resultado_Backup.json"]
 
