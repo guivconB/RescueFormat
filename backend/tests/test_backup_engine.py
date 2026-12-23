@@ -133,13 +133,18 @@ def test_backup_by_the_button_is_restored_by_the_script(tmp_path):
     gems = [_gem(source)]
     backup = _prepare_backup_dir(tmp_path, {"backup_id": "abc123", "gems": gems})
     _engine(backup, *gems).run()
+    changed = _write(source / "sub" / "arquivo.txt", "conteúdo novo")
+    os.utime(changed, (changed.stat().st_mtime + 60,) * 2)
+    _engine(backup, *gems).run()
+    assert any((backup / "Versoes_Anteriores").rglob("arquivo.txt"))  # a versão antiga não volta na restauração
 
     new_profile = tmp_path / "perfil novo"
     new_profile.mkdir()
     code, out = _run_ps(backup / "restaurar.ps1", "-NoElevate", "-Yes",
                         env={**os.environ, "USERPROFILE": str(new_profile)})
     assert code == 0, out
-    assert (new_profile / "Projetos & 100%" / "sub" / "arquivo.txt").read_text(encoding="utf-8") == "conteúdo"
+    assert (new_profile / "Projetos & 100%" / "sub" / "arquivo.txt").read_text(encoding="utf-8") == "conteúdo novo"
+    assert [p.name for p in new_profile.rglob("*") if p.is_file()] == ["arquivo.txt"]
 
 
 # --- Só o que mudou -----------------------------------------------------------------
