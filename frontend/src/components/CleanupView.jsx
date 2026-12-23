@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Activity, FolderOutput, Gauge, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
 import { isRunnable } from '../lib/cleanup';
 import { formatSize } from '../lib/format';
-import { previewCleanup, runCleanup, scanCleanup } from '../services/api';
+import { cleanupHistory, previewCleanup, runCleanup, scanCleanup } from '../services/api';
 import { AdminPanel } from './AdminPanel';
 import { CleanupGroup } from './CleanupGroup';
+import { CleanupHistory } from './CleanupHistory';
 import { CleanupReport } from './CleanupReport';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MoveGuides } from './MoveGuides';
@@ -55,6 +56,12 @@ export function CleanupView({ state, onStateChange }) {
   const [scanProgress, setScanProgress] = useState(null);
   const [preview, setPreview] = useState(null);
   const [isRunning, setIsRunning] = useState(false);
+  const [history, setHistory] = useState(null);
+
+  // Sem histórico a tela funciona igual, então uma falha aqui não vira aviso
+  useEffect(() => {
+    cleanupHistory().then(setHistory).catch(() => {});
+  }, [report]);
 
   const patch = (updater) => onStateChange((prev) => ({
     ...prev,
@@ -270,6 +277,8 @@ export function CleanupView({ state, onStateChange }) {
           {activeTab === 'health' && <SystemHealthPanel health={health} />}
         </main>
       )}
+
+      {history && history.count > 0 && !isScanning && <CleanupHistory history={history} />}
 
       {preview && (
         <ConfirmDialog preview={preview} itemsById={itemsById} onConfirm={confirm} onCancel={() => setPreview(null)} isRunning={isRunning} />

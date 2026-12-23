@@ -58,8 +58,8 @@ const prefixOf = (id) => id.split(':')[0];
 export function itemTitle(item) {
   const d = item.details || {};
   switch (prefixOf(item.id)) {
-    case 'android_image': return `Emulador Android ${d.api} (${d.tag})`;
-    case 'node_modules': return `node_modules de "${d.project}"`;
+    case 'android_image': return d.api ? `Emulador Android ${d.api} (${d.tag})` : 'Emulador Android';
+    case 'node_modules': return d.project ? `node_modules de "${d.project}"` : 'node_modules de um projeto parado';
     case 'steam_game': return `${d.name} (Steam)`;
     case 'move_folder': return `Pasta ${FOLDERS[item.id.split(':')[1]] || item.id.split(':')[1]}`;
     default: return (ITEMS[item.id] || [item.id])[0];

@@ -83,7 +83,7 @@ export function describeJob(job) {
         tone: 'good',
         title: 'Cópia concluída',
         text: job.copied_files
-          ? `${countFiles(job.copied_files)} (${formatSize(job.done_bytes)}) copiados para ${where}.`
+          ? `${countFiles(job.copied_files)} (${formatSize(job.done_bytes)}) ${job.copied_files === 1 ? 'copiado' : 'copiados'} para ${where}.`
           : `Nada mudou desde o último backup em ${where}.`,
       };
     }

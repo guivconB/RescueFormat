@@ -2,12 +2,14 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { AlertTriangle, ArrowDown, Check, HardDrive, HelpCircle, IdCard, Shield, Stethoscope } from 'lucide-react';
 import { isActive, progressPct, runKey } from '../lib/backup';
 import { formatSize, friendlyName, isInside, licenseText } from '../lib/format';
+import { applyProfile, undoProfile } from '../lib/profiles';
 import { currentSelection, isCovered, missingFromPackage } from '../lib/selection';
 import { checkRepos, listDrives, scanSystem, verifyBackup } from '../services/api';
 import { AgentsPanel } from './AgentsPanel';
 import { BackupProgress } from './BackupProgress';
 import { ExportPanel } from './ExportPanel';
 import { KnownBackups } from './KnownBackups';
+import { ProfilePicker } from './ProfilePicker';
 import { ReposPanel } from './ReposPanel';
 import { ScanDashboard, ScanSkeleton } from './ScanDashboard';
 import { useToast } from './Toast';
@@ -113,8 +115,10 @@ export function FormatView({ scanData, onScanData, state, onStateChange, backup,
   const loadDrives = async (keepChoice = false) => {
     try {
       const payload = await listDrives();
-      // Prefere pen drive; senão outro disco físico; depois outra partição; por último a pasta do projeto
-      const preferred = payload.drives.find((d) => d.removable)
+      // Prefere o disco que já tem um backup deste PC; senão pen drive; depois outro disco físico, outra partição
+      // e, por último, a pasta do projeto
+      const preferred = payload.drives.find((d) => d.id !== 'project' && backup.known.some((b) => b.destination === d.id))
+        || payload.drives.find((d) => d.removable)
         || payload.drives.find((d) => d.id !== 'project' && d.windows_disk === false)
         || payload.drives.find((d) => d.id !== 'project')
         || payload.drives[0];
@@ -142,6 +146,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, backup,
         excludedGems: payload.data.gems.filter((g) => g.optional).map((g) => g.gem_id),
         excludedPackages: [],
         excludedBookmarks: [],
+        profile: null,
         // Pastas suas que o app não reconhece começam marcadas: esquecer custa o dado
         includedExtras: (payload.data.uncovered || []).filter((e) => e.group === 'personal').map((e) => e.gem_id),
       });
@@ -168,6 +173,13 @@ export function FormatView({ scanData, onScanData, state, onStateChange, backup,
     if (!scanData || !scanData.apps) return;
     patch({ excludedPackages: selectAll ? [] : scanData.apps.auto.map((p) => p.id) });
   };
+
+  const chooseProfile = (profile) => patch((prev) => {
+    const { change, ...selection } = applyProfile(profile, scanData, prev);
+    return { ...selection, profile: change };
+  });
+
+  const undoChosenProfile = () => patch((prev) => ({ ...undoProfile(prev.profile, prev), profile: null }));
 
   const setExtras = (ids, include) => {
     patch((prev) => ({
@@ -346,6 +358,8 @@ export function FormatView({ scanData, onScanData, state, onStateChange, backup,
 
       {scanData && !isScanning && (
         <main className="format-main">
+          <ProfilePicker change={state.profile} onApply={chooseProfile} onUndo={undoChosenProfile} />
+
           <ScanDashboard
             scanData={scanData}
             excludedGems={excludedGems}

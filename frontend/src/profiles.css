@@ -1,0 +1,83 @@
+/* Perfis prontos da seleção do backup (ProfilePicker). */
+
+.profile-picker {
+  padding: 24px;
+  border-radius: var(--radius-lg);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+}
+
+.profile-head h2 {
+  font-size: 1.25rem;
+}
+
+.profile-head p {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.profile-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.profile-option {
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 16px;
+  padding: 16px;
+  text-align: left;
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  background: var(--surface-inset);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+}
+
+.profile-option:hover {
+  border-color: var(--glass-border-strong);
+  background: var(--glass-hover);
+}
+
+.profile-option svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: color var(--transition-fast);
+}
+
+.profile-option strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  color: var(--text-primary);
+}
+
+.profile-option[aria-pressed='true'] {
+  border-color: var(--accent-emerald);
+  background: var(--accent-emerald-glow);
+}
+
+.profile-option[aria-pressed='true'] svg,
+.profile-option:hover svg {
+  color: var(--accent-emerald);
+}
+
+.profile-note {
+  margin-top: 16px;
+}
+
+.profile-note p {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.profile-note .credential-note {
+  color: var(--accent-amber);
+}

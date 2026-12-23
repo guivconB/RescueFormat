@@ -13,6 +13,7 @@ export function useBackupJob() {
   // Programas abertos que impediram o início: { apps, options, retried }
   const [blocked, setBlocked] = useState(null);
   const active = useRef(false);
+  const poll = useRef(async () => {}); // pergunta agora e recomeça a contagem do intervalo
 
   const accept = useCallback((next) => {
     active.current = isActive(next);
@@ -36,9 +37,12 @@ export function useBackupJob() {
     let timer;
     let cancelled = false;
     const tick = async () => {
+      clearTimeout(timer);
       await refresh();
+      clearTimeout(timer); // duas consultas ao mesmo tempo deixariam dois intervalos correndo
       if (!cancelled) timer = setTimeout(tick, active.current ? BUSY_MS : IDLE_MS);
     };
+    poll.current = tick;
     tick();
     return () => {
       cancelled = true;
@@ -54,15 +58,15 @@ export function useBackupJob() {
       return;
     }
     setBlocked(null);
-    await refresh();
-  }, [refresh]);
+    await poll.current();
+  }, []);
 
   const cancelStart = useCallback(() => setBlocked(null), []);
 
   const setAuto = useCallback(async (destination, enabled) => {
     await setAutoBackup(destination, enabled);
-    await refresh();
-  }, [refresh]);
+    await poll.current();
+  }, []);
 
   // "Agora não": some na hora, e o servidor só volta a oferecer quando o disco for reconectado
   const dismissOffer = useCallback(async (destination) => {

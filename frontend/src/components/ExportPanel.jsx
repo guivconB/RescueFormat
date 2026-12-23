@@ -138,6 +138,7 @@ export function ExportPanel({
     try {
       await backup.start({ destination, drivers: withDrivers });
       setDriversChoice(null);
+      setResult(null); // "agora falta copiar" já não vale: o cartão mostra o andamento
     } catch (err) {
       setResult({ ok: false, message: 'O backup não começou: ' + err.message });
     }
@@ -322,17 +323,19 @@ export function ExportPanel({
 
       {!isCopying && (
         <>
-          <label className="backup-option">
-            <input type="checkbox" checked={withDrivers} onChange={(e) => setDriversChoice(e.target.checked)} />
-            <span>
-              <strong>Incluir os drivers do Windows</strong>
-              {selectedDrive && selectedDrive.has_drivers
-                ? 'Já estão neste destino. Marque só se você trocou alguma peça ou atualizou drivers.'
-                : 'Ajudam se a internet ou o vídeo não funcionarem depois de formatar. O Windows pede permissão de administrador só para isso.'}
-            </span>
-          </label>
+          <div className="backup-options">
+            <label className="backup-option">
+              <input type="checkbox" checked={withDrivers} onChange={(e) => setDriversChoice(e.target.checked)} />
+              <span>
+                <strong>Incluir os drivers do Windows</strong>
+                {selectedDrive && selectedDrive.has_drivers
+                  ? 'Já estão neste destino. Marque só se você trocou alguma peça ou atualizou drivers.'
+                  : 'Ajudam se a internet ou o vídeo não funcionarem depois de formatar. O Windows pede permissão de administrador só para isso.'}
+              </span>
+            </label>
 
-          {known && <AutoBackupToggle backup={known} onSetAuto={backup.setAuto} />}
+            {known && <AutoBackupToggle backup={known} onSetAuto={backup.setAuto} />}
+          </div>
 
           <button type="submit" className="btn-success" disabled={isBlocked} aria-busy={isExporting || isStarting}>
             <HardDriveDownload size={22} aria-hidden="true" />

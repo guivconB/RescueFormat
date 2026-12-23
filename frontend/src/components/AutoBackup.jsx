@@ -27,7 +27,7 @@ export function AutoBackupNotice({ offer, onStart, onDismiss }) {
       <div className="auto-notice-text" role="status">
         <strong><HardDrive size={18} aria-hidden="true" /> {offer.label} ({offer.destination}) conectado</strong>
         <p>
-          Vou copiar só o que mudou{offer.last_finished ? ` desde ${formatMoment(offer.last_finished)}` : ''}.
+          O app vai copiar só o que mudou{offer.last_finished ? ` desde ${formatMoment(offer.last_finished)}` : ''}.
           {offer.apps.length > 0 && ` Aberto agora: ${offer.apps.join(', ')}. Alguns arquivos em uso podem ficar de fora.`}
         </p>
       </div>

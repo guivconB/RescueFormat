@@ -297,11 +297,18 @@
 }
 
 /* === Escolhas do backup === */
+.backup-options {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 640px;
+}
+
 .backup-option {
   display: flex;
   align-items: flex-start;
   gap: 16px;
-  max-width: 760px;
   cursor: pointer;
 }
 

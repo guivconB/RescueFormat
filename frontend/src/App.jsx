@@ -32,6 +32,7 @@ function App() {
     excludedGems: [],
     excludedPackages: [],
     excludedBookmarks: [],
+    profile: null, // o que o último perfil aplicado mudou na seleção
     drives: [],
     driversReserve: 0,
     destination: 'project',
