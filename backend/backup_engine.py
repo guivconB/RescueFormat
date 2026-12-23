@@ -2,23 +2,27 @@
 
 Segue as mesmas regras do backup.ps1, que continua existindo para quem usa o .bat sem Python: o que
 muda numa ponta tem que mudar na outra (test_backup_engine.py compara os dois). As diferenças são
-do motor: copia só o que mudou e grava cada arquivo com um nome provisório, fora de `Pastas`, que só
-vira o definitivo quando está completo. Uma interrupção nunca deixa um arquivo pela metade.
+do motor: copia só o que mudou, guarda a versão anterior do que troca, confere uma amostra do conteúdo
+e grava cada arquivo com um nome provisório, fora de `Pastas`, que só vira o definitivo quando está
+completo. Uma interrupção nunca deixa um arquivo pela metade.
 
 Recebe os itens do servidor e nunca lê caminhos do destino.
 """
 import json
 import os
+import random
 import re
 import shutil
 import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime
 
 import copier
 from copier import long_path
 from scanner import COPY_EXCLUDE_DIRS, _is_link_dir
+from versions import Versions, tree_size
 
 RESULT_NAME = "Resultado_Backup.json"
 WORK_FOLDER = ".em_andamento"  # arquivos provisórios, no mesmo volume e fora de "Pastas"
@@ -29,6 +33,11 @@ TIME_TOLERANCE_NS = 2 * 10**9
 RECENT_SECONDS = 60
 RECENT_MAX = 5000
 MAX_ERRORS = 30
+# Amostragem: pelo menos um arquivo por item, até estes limites
+SAMPLE_FILES = 300
+SAMPLE_BYTES = 2 * 1024**3
+# Arquivo que só está na nuvem: ler o conteúdo baixaria tudo de novo
+_CLOUD_ONLY = 0x1000 | 0x40000 | 0x400000  # OFFLINE, RECALL_ON_OPEN e RECALL_ON_DATA_ACCESS
 
 _EXCLUDED = {name.lower() for name in COPY_EXCLUDE_DIRS}
 _GEM_ID = re.compile(r"[A-Za-z0-9_]{1,64}")
@@ -93,10 +102,24 @@ class _Folder:
     files: list[tuple[str, int]]  # (nome, tamanho)
 
 
+class _Draw:
+    """Sorteio de alguns arquivos entre muitos, sem guardar a lista inteira."""
+
+    def __init__(self, size: int):
+        self._size, self._seen, self.picked = size, 0, []
+
+    def add(self, entry) -> None:
+        self._seen += 1
+        if len(self.picked) < self._size:
+            self.picked.append(entry)
+        elif (slot := random.randrange(self._seen)) < self._size:
+            self.picked[slot] = entry
+
+
 @dataclass
 class Item:
     gem: dict
-    status: str = "pending"  # pending | copying | ok | failed | source_missing
+    status: str = "pending"  # pending | copying | ok | failed | corrupted | source_missing
     files: int = 0           # tudo o que o item tem
     bytes: int = 0
     to_copy: int = 0         # o que mudou desde a última cópia
@@ -107,6 +130,9 @@ class Item:
     error_count: int = 0
     errors: list[dict] = field(default_factory=list)
     work: list[_Folder] = field(default_factory=list)
+    # (origem, caminho relativo, tamanho, data) para a amostragem
+    fresh: _Draw = field(default_factory=lambda: _Draw(SAMPLE_FILES))
+    unchanged: _Draw = field(default_factory=lambda: _Draw(SAMPLE_FILES))
 
     @property
     def gem_id(self) -> str:
@@ -155,22 +181,28 @@ class BackupEngine:
     copiado é reconhecido pelo tamanho e pela data, e não é copiado de novo."""
 
     def __init__(self, gems: list[dict], backup_id: str, root: str, *, control: Control | None = None,
-                 alive=None, max_file: int | None = None, suspects=()):
+                 alive=None, max_file: int | None = None, suspects=(), drivers=None):
         for gem in gems:
             if not _GEM_ID.fullmatch(gem["gem_id"]):  # vira nome de pasta no destino
                 raise ValueError(f"Item inválido: {gem['gem_id']}")
         self.items = [Item(gem) for gem in gems]
         self.root = long_path(root)
         self.control = control or Control()
-        self.phase = "starting"  # starting | comparing | copying | finished
+        self.phase = "starting"  # starting | comparing | copying | checking | drivers | finished
         self.current = ""        # arquivo sendo copiado agora
         self.copied_files = 0
         self.copied_bytes = 0
         self.suspects = list(suspects)
+        self.checked = self.to_check = 0  # arquivos da amostragem
+        self.versions: Versions | None = None
         self._alive = alive or (lambda: os.path.isdir(self.root))
         self._max_file = max_file
+        self._drivers = drivers  # espera a exportação dos drivers e devolve o resultado
+        # Quando o .bat foi interrompido, se foi: o robocopy deixa um arquivo pela metade
+        self._bat_interrupted: float | None = None
         self._recent: deque[tuple[float, str, str]] = deque(maxlen=RECENT_MAX)
         self._temp = os.path.join(self.root, WORK_FOLDER, "copia.tmp")
+        self.sample: dict | None = None
         self._result = {"backup_id": backup_id, "finished": False, "engine": ENGINE, "items": [],
                         "drivers": "skipped"}
 
@@ -189,6 +221,14 @@ class BackupEngine:
                 self._copy(item)
                 self._result["items"].append({"gem_id": item.gem_id, "status": item.status})
                 self._save_result()
+            self.versions.prune()
+            self._result["versions"] = self.versions.kept
+            self.phase = "checking"
+            self._check_sample()
+            if self._drivers:
+                self.phase = "drivers"
+                self._result["drivers"] = self._drivers()
+            self._result.pop("bat_interrupted", None)
             self._result["finished"] = True
             self._save_result()
             self.phase = "finished"
@@ -218,7 +258,28 @@ class BackupEngine:
             self._require_real_folder(folder)
         os.makedirs(os.path.dirname(self._temp), exist_ok=True)
         copier.remove(self._temp)
+        self._read_previous_result()
         self._save_result()  # invalida o resultado de uma execução anterior
+        self.versions = Versions(self.root)
+        self.versions.prune()
+
+    def _read_previous_result(self) -> None:
+        path = os.path.join(self.root, RESULT_NAME)
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                previous = json.load(f)
+            written = os.path.getmtime(path)
+        except (OSError, ValueError):
+            return
+        if not isinstance(previous, dict):
+            return
+        if previous.get("finished") is not True:
+            moment = previous.get("bat_interrupted") if previous.get("engine") == ENGINE else written
+            if isinstance(moment, (int, float)):
+                # Vale até o fim: esta passada também pode ser interrompida antes de chegar ao arquivo
+                self._bat_interrupted = self._result["bat_interrupted"] = moment
+        if previous.get("drivers") == "failed":  # uma exportação incompleta não vira boa por não ser refeita
+            self._result["drivers"] = "failed"
 
     def _save_result(self) -> None:
         """Troca o resultado de uma vez: ler durante a gravação nunca vê um JSON pela metade."""
@@ -235,7 +296,7 @@ class BackupEngine:
     def _require_real_folder(path: str) -> None:
         """Uma junction no destino levaria a escrita para fora dele."""
         if copier.is_link(path):
-            raise OSError(None, f"{_plain(path)} é um link para outra pasta.")
+            raise OSError(None, f"{_plain(path)} é um link para outra pasta")
 
     # --- Comparação ---------------------------------------------------------------
 
@@ -260,7 +321,7 @@ class BackupEngine:
             files = []
             try:
                 existing = self._list_target(item, "")
-                self._sort_file(item, name, os.stat(source), existing, files)
+                self._sort_file(item, source, name, os.stat(source), existing, files)
             except OSError as e:
                 self._fail(item, source, e)
             if files:
@@ -307,18 +368,24 @@ class BackupEngine:
                         old = existing.get(entry.name.lower()) if existing else None
                         stack.append((entry.path, os.path.join(relative, entry.name), bool(old and old[2])))
                     elif entry.is_file(follow_symlinks=False):
-                        self._sort_file(item, entry.name, entry.stat(follow_symlinks=False), existing, files)
+                        self._sort_file(item, entry.path, os.path.join(relative, entry.name),
+                                        entry.stat(follow_symlinks=False), existing, files)
                 except OSError as e:
                     self._fail(item, entry.path, e)
             if files or existing is None:
                 item.work.append(_Folder(source, relative, existing is None, files))
 
-    def _sort_file(self, item: Item, name: str, st: os.stat_result, existing: dict | None, files: list) -> None:
+    @staticmethod
+    def _sort_file(item: Item, source: str, relative: str, st: os.stat_result, existing: dict | None,
+                   files: list) -> None:
         """Conta o arquivo e, se ele for novo ou tiver mudado, põe na lista do que copiar."""
+        name = os.path.basename(relative)
         item.files += 1
         item.bytes += st.st_size
         old = existing.get(name.lower()) if existing else None
         if old and not old[2] and _same(st.st_size, st.st_mtime_ns, old[0], old[1]):
+            if not st.st_file_attributes & _CLOUD_ONLY:
+                item.unchanged.add((source, relative, st.st_size, st.st_mtime_ns))
             return
         files.append((name, st.st_size))
         item.to_copy += 1
@@ -377,8 +444,14 @@ class BackupEngine:
     def _check_space(self) -> None:
         needed = sum(item.new_bytes for item in self.items)
         free = shutil.disk_usage(self.root).free
+        while needed > free and self.versions.drop_oldest():
+            free = shutil.disk_usage(self.root).free
         if needed > free:
             raise DiskFull(f"faltam {(needed - free) / 1024**3:.1f} GB")
+        # As versões antigas só usam o que sobra depois da cópia e do maior arquivo provisório
+        largest = max((size for item in self.items for folder in item.work for _, size in folder.files), default=0)
+        spare = max(0, free - needed - largest)
+        self.versions.limit = min(self.versions.limit, self.versions.used + spare)
 
     # --- Cópia --------------------------------------------------------------------
 
@@ -409,7 +482,8 @@ class BackupEngine:
     def _make_folder(self, item: Item, folder: _Folder) -> None:
         target = self._target(item, folder.relative)
         if os.path.lexists(target) and not os.path.isdir(target):
-            copier.remove(target)  # antes era um arquivo com este nome
+            if not self._keep_version(item, folder.relative):  # antes era um arquivo com este nome
+                copier.remove(target)
         os.makedirs(target, exist_ok=True)
         copier.copy_attributes(folder.source, target)
 
@@ -428,6 +502,8 @@ class BackupEngine:
         except OSError as e:
             item.done_bytes = before
             copier.remove(self._temp)
+            if e.winerror in copier.ERROR_NOT_ENOUGH_SPACE and self.versions.drop_oldest():
+                return self._try_copy(item, source, relative, size, last)
             self._on_target_error(e)
             if not os.path.lexists(source) and os.path.isdir(os.path.dirname(source)):
                 pass  # apagado do PC depois da comparação (arquivo temporário): não há o que copiar
@@ -447,7 +523,7 @@ class BackupEngine:
         self.current = _plain(source)
         before = os.stat(source)
         if self._max_file and before.st_size > self._max_file:
-            raise OSError(None, "Arquivo de 4 GB ou mais: o destino em FAT32 não aceita.")
+            raise OSError(None, "Arquivo de 4 GB ou mais: o destino em FAT32 não aceita")
         base = item.done_bytes
 
         def on_chunk(done: int) -> None:
@@ -463,9 +539,98 @@ class BackupEngine:
             # Fica com a data de antes: a próxima passada vê a diferença e copia de novo
             os.utime(self._temp, ns=(before.st_atime_ns, before.st_mtime_ns))
         elif os.path.getsize(self._temp) != before.st_size:
-            raise OSError(None, "A cópia ficou com tamanho diferente do original.")
-        copier.replace(self._temp, self._target(item, relative))
+            raise OSError(None, "A cópia ficou com tamanho diferente do original")
+        target = self._target(item, relative)
+        kept = os.path.lexists(target) and self._keep_version(item, relative)
+        if not kept and os.path.isdir(target):
+            raise OSError(None, "Há uma pasta no destino com o nome deste arquivo")
+        copier.replace(self._temp, target)
+        if (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns):
+            item.fresh.add((source, relative, before.st_size, before.st_mtime_ns))
         self._recent.append((time.monotonic(), item.gem_id, relative))
         self.copied_files += 1
         self.copied_bytes += before.st_size
         return True
+
+    def _keep_version(self, item: Item, relative: str) -> bool:
+        """Guarda o que está no lugar do arquivo novo. Devolve False se não guardou."""
+        target = self._target(item, relative)
+        if copier.is_link(target):
+            return False
+        st = os.lstat(target)
+        if os.path.isdir(target):
+            return self.versions.keep(target, item.gem_id, relative, tree_size(target))
+        half = self._bat_interrupted and st.st_mtime >= self._bat_interrupted - TIME_TOLERANCE_NS / 10**9
+        if half:  # pode ser o arquivo que o robocopy deixou pela metade
+            return False
+        return self.versions.keep(target, item.gem_id, relative, st.st_size)
+
+    # --- Amostragem do conteúdo -----------------------------------------------------
+
+    def _choose_sample(self) -> list[tuple[Item, tuple]]:
+        """Um arquivo de cada item por vez, os copiados agora primeiro, até os limites."""
+        queues = []
+        for item in self.items:
+            fresh, unchanged = item.fresh.picked, item.unchanged.picked
+            random.shuffle(fresh)
+            random.shuffle(unchanged)
+            queues.append((item, deque([*fresh, *unchanged])))
+        sample, total, first_round = [], 0, True
+        while any(queue for _, queue in queues):
+            for item, queue in queues:
+                if not queue:
+                    continue
+                entry = queue.popleft()
+                size = copier.compared_size(entry[2])
+                if not first_round and (len(sample) >= SAMPLE_FILES or total + size > SAMPLE_BYTES):
+                    continue
+                sample.append((item, entry))
+                total += size
+            if len(sample) >= SAMPLE_FILES:
+                break
+            first_round = False
+        return sample
+
+    def _check_sample(self) -> None:
+        """Compara o conteúdo de parte dos arquivos com o original, lendo direto do disco de destino."""
+        sample = self._choose_sample()
+        self.to_check = len(sample)
+        checked = compared = different = 0
+        for item, (source, relative, size, mtime_ns) in sample:
+            self.current = _plain(source)
+            verdict = self._check_one(item, source, relative, size, mtime_ns)
+            self.checked += 1
+            if verdict is None:
+                continue
+            checked += 1
+            compared += copier.compared_size(size)
+            if not verdict:
+                different += 1
+                item.status = "corrupted"
+                self._fail(item, source, OSError(None, "O conteúdo gravado no destino é diferente do original"))
+                copier.remove(self._target(item, relative))  # sem isto, a próxima passada não copiaria de novo
+        statuses = {item.gem_id: item.status for item in self.items}
+        self._result["items"] = [{"gem_id": i["gem_id"], "status": statuses[i["gem_id"]]} for i in self._result["items"]]
+        self._result["sample"] = self.sample = {"files": checked, "bytes": compared, "different": different,
+                                                "at": datetime.now().isoformat(timespec="seconds")}
+
+    def _check_one(self, item: Item, source: str, relative: str, size: int, mtime_ns: int) -> bool | None:
+        """O conteúdo bate? None se não dá para comparar, porque o original mudou ou está em uso."""
+        self.control.check()
+        try:
+            with open(source, "rb"):
+                st = os.stat(source)
+        except OSError:
+            return None
+        if (st.st_size, st.st_mtime_ns) != (size, mtime_ns):
+            return None
+        try:
+            same = copier.same_content(source, self._target(item, relative), self.control.check)
+        except OSError:
+            self._require_alive()
+            same = False
+        # Se mudou durante a comparação, a diferença não diz nada
+        after = os.stat(source) if os.path.isfile(source) else None
+        if not same and (after is None or (after.st_size, after.st_mtime_ns) != (size, mtime_ns)):
+            return None
+        return same

@@ -14,6 +14,7 @@ from datetime import datetime
 import agents
 from backup_engine import BackupEngine, Control, Disconnected, DiskFull, Stopped
 from cleaner import running_processes
+from driver_export import DriverExport
 
 PLAN_NAME = "Format_Master_Plan.json"
 REGISTRY_NAME = "Registro_de_Backup.json"
@@ -140,15 +141,17 @@ class BackupJob:
         self._destination: dict = {}
         self._names: dict[str, str | None] = {}
         self._error: str | None = None
+        self._drivers: DriverExport | None = None
         self._started_at: str | None = None
         # O que as passadas anteriores copiaram, antes de o HD sumir
-        self._carried_bytes = self._carried_files = 0
+        self._carried_bytes = self._carried_files = self._carried_versions = 0
 
     @property
     def active(self) -> bool:
         return self._status in ("running", "disconnected")
 
-    def start(self, destination: dict, package: dict, registry: Registry, destinations) -> bool:
+    def start(self, destination: dict, package: dict, registry: Registry, destinations,
+              with_drivers: bool = False) -> bool:
         with self._lock:
             if self.active:
                 return False
@@ -157,6 +160,8 @@ class BackupJob:
             self._destination = destination
             self._names = {g["gem_id"]: g.get("name") for g in package["gems"]}
             self._started_at = datetime.now().isoformat(timespec="seconds")
+            if with_drivers:  # o Windows pede a permissão agora, enquanto a pessoa está na frente do PC
+                self._drivers = DriverExport(os.path.join(destination["path"], "Drivers"))
         threading.Thread(target=self._run, args=(package, registry, destinations), daemon=True).start()
         return True
 
@@ -188,6 +193,12 @@ class BackupJob:
         self._error = message
         self._status = "error"
 
+    def _wait_drivers(self) -> str:
+        """Como o backup.ps1 registra: ok, failed ou skipped (sem permissão)."""
+        while not self._drivers.finished:
+            self._control.wait(.3)
+        return {"ok": "ok", "refused": "skipped"}.get(self._drivers.status, "failed")
+
     def _copy(self, package: dict, registry: Registry, destinations) -> None:
         gems = [_with_credentials(gem) for gem in package["gems"]]
         suspects = [tuple(s) for s in package.get("suspects") or []]
@@ -195,11 +206,13 @@ class BackupJob:
             root = self._destination["path"]
             engine = BackupEngine(gems, package["backup_id"], root, control=self._control, suspects=suspects,
                                   max_file=self._destination.get("max_file"),
+                                  drivers=self._wait_drivers if self._drivers else None,
                                   alive=lambda: package_id(root) == package["backup_id"])
             with self._lock:  # a tela nunca soma a mesma passada duas vezes
                 if self._engine:
                     self._carried_bytes += self._engine.copied_bytes
                     self._carried_files += self._engine.copied_files
+                    self._carried_versions += self._engine.versions.kept if self._engine.versions else 0
                 self._engine = engine
             try:
                 engine.run()
@@ -241,6 +254,7 @@ class BackupJob:
             total = self._carried_bytes + sum(i.copy_bytes for i in items)
             done = self._carried_bytes + sum(i.done_bytes for i in items)
             copying = status == "running" and engine is not None and engine.phase == "copying"
+            versions = engine.versions if engine else None
             speed = self._speed.measure(done) if copying else None
             return {
                 "status": status,
@@ -253,6 +267,11 @@ class BackupJob:
                 "total_bytes": total,
                 "done_bytes": done,
                 "copied_files": self._carried_files + (engine.copied_files if engine else 0),
+                "versions": self._carried_versions + (versions.kept if versions else 0),
+                "checked": engine.checked if engine else 0,
+                "to_check": engine.to_check if engine else 0,
+                "sample": engine.sample if engine else None,
+                "drivers": self._drivers.status if self._drivers else None,
                 "speed": speed,
                 "seconds_left": round((total - done) / speed) if speed else None,
                 "items": [{

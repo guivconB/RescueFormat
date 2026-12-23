@@ -143,6 +143,8 @@ class BackupStartRequest(BaseModel):
     destination: str = Field(..., max_length=16)
     # A pessoa viu a lista de programas abertos e quis continuar assim mesmo
     ignore_open_apps: bool = False
+    # Exporta também os drivers: o Windows pede permissão de administrador só para isso
+    drivers: bool = False
 
 
 class BackupOpenRequest(BaseModel):
@@ -220,7 +222,9 @@ def _destinations() -> list[dict]:
 @app.get("/api/drives")
 def get_drives():
     """Onde o backup pode ser gravado, com o espaço livre de cada lugar."""
-    return {"status": "success", "drives": _destinations(), "drivers_reserve": DRIVERS_RESERVE}
+    drives = [{**d, "has_vault": os.path.isfile(os.path.join(d["path"], SECRETS_NAME)),
+               "has_drivers": os.path.isdir(os.path.join(d["path"], "Drivers"))} for d in _destinations()]
+    return {"status": "success", "drives": drives, "drivers_reserve": DRIVERS_RESERVE}
 
 
 def _scanned_repos() -> list[dict]:
@@ -532,7 +536,7 @@ def start_backup(req: BackupStartRequest):
         apps = backup_job.open_apps()
         if apps:
             return {"status": "apps_open", "apps": apps}
-    started = _backup_job.start(destination, package, _registry(), _destinations)
+    started = _backup_job.start(destination, package, _registry(), _destinations, req.drivers)
     return {"status": "started" if started else "running"}
 
 
@@ -624,6 +628,15 @@ def verify_backup(destination: str = Query("project", max_length=16)):
     else:
         gems_detail = f"{copied_gems} de {len(gems)} copiadas sem erro"
     drivers_failed = bool(result) and result.get("drivers") == "failed"
+    # Um backup feito pelo .bat não tem amostragem: isso não derruba o selo. Já uma diferença marca o item como
+    # "corrupted" no resultado, e ele deixa de contar como copiado.
+    sample = (result or {}).get("sample") if finished else None
+    sample = sample if isinstance(sample, dict) else {}
+    sample_ok = bool(sample.get("files")) and not sample.get("different")
+    sample_detail = (f"{sample['different']} arquivo(s) diferente(s) do original; faça o backup de novo"
+                     if sample.get("different") else
+                     f"{sample['files']} arquivo(s) iguais ao original" if sample_ok else
+                     "Não conferido (opcional; o botão Fazer backup agora confere)")
     copy_complete = gems_ok and has_scripts and has_guide and has_secrets_ok and not missing_bookmarks
     # Cópia completa no disco do Windows não protege nada: a formatação apagaria o backup. Outra
     # partição do mesmo disco físico também não serve, porque a instalação pode apagar todas.
@@ -648,7 +661,8 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         {"id": "drivers", "label": "Drivers exportados (DISM)", "ok": drivers_count > 0 and not drivers_failed,
          "detail": "A exportação falhou; rode o backup de novo" if drivers_failed
          else f"{drivers_count} driver(s) (.inf)" if drivers_count > 0
-         else "Não exportados (rode como Administrador)"},
+         else "Não exportados (precisa da permissão de administrador)"},
+        {"id": "sample", "label": "Conteúdo conferido por amostragem", "ok": sample_ok, "detail": sample_detail},
         {"id": "location", "label": "Backup fora do disco do Windows", "ok": location == "outside",
          "detail": _LOCATION_DETAILS[location]},
     ]

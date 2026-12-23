@@ -105,10 +105,9 @@ def test_same_result_as_the_bat(home, tmp_path):  # noqa: F811
         f.write("longo")
     _write(tmp_path / "fora" / "alheio.txt")
     _junction(docs / "atalho", tmp_path / "fora")
-    gitconfig = _write(home / ".gitconfig", "[user]\n")
+    _write(home / ".gitconfig", "[user]\n")
 
-    gems = [_gem(docs, "pasta_documents", exclude=[str(docs / "desmarcada")]), _gem(gitconfig, "gitconfig"),
-            *_gems(home), {"gem_id": "sumiu", "path": str(home / "nao existe"), "kind": "dir", "relative": "x"}]
+    gems = [_gem(docs, "pasta_documents", exclude=[str(docs / "desmarcada")]), *_gems(home), {"gem_id": "sumiu", "path": str(home / "nao existe"), "kind": "dir", "relative": "x"}]
     by_bat = _prepare_backup_dir(tmp_path, {"backup_id": "abc123", "gems": gems})
     _write(by_bat / "Pastas" / "claude_code" / ".credentials.json", SECRET)  # sobra de versão antiga
     code, out = _run_ps(by_bat / "backup.ps1", "-NoElevate", "-Yes")
@@ -122,6 +121,7 @@ def test_same_result_as_the_bat(home, tmp_path):  # noqa: F811
     assert sorted(copied) == sorted(expected)
     assert copied == expected
     assert _leaks(by_app) == []
+    assert "gitconfig\\.gitconfig" in copied  # item de um arquivo só
     assert any(name.endswith("longo.txt") for name in copied) and not any("atalho" in name for name in copied)
     bat, app = _result(by_bat), _result(by_app)
     assert {k: app[k] for k in bat} == bat
