@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { BookOpen, Box, CheckCircle, Copy, Eye, EyeOff, FolderOpen, IdCard, KeyRound, Lock, MapPin, RotateCcw, Search, Shield, Wifi, Zap } from 'lucide-react';
+import { BookOpen, Bot, Box, CheckCircle, Copy, Eye, EyeOff, FolderOpen, IdCard, KeyRound, Lock, MapPin, RotateCcw, Search, Shield, Wifi, Zap } from 'lucide-react';
+import { mcpEntries } from '../lib/agents';
 import { friendlyName, licenseText, restoreTarget, tutorialFor } from '../lib/format';
 import { openBackupFolder, unlockSecrets } from '../services/api';
 import { BookmarksRestore } from './BookmarksPanel';
@@ -56,6 +57,7 @@ export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
     setIsUnlocking(false);
   };
 
+  const mcp = mcpEntries(scanData);
   const license = licenseText(scanData.windows_license);
   const manualApps = (scanData.apps && scanData.apps.manual) || [];
   const mq = manualQuery.trim().toLowerCase();
@@ -73,7 +75,7 @@ export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
               <Lock size={20} className="icon-inline" aria-hidden="true" />
               Senhas protegidas
             </h3>
-            <p>As senhas de Wi-Fi e a chave do Windows foram criptografadas. Digite a senha escolhida na exportação.</p>
+            <p>As senhas de Wi-Fi, a chave do Windows e os servidores MCP dos agentes foram criptografados. Digite a senha escolhida na exportação.</p>
             <div className="password-row">
               <input
                 type="password"
@@ -176,6 +178,39 @@ export function RecoveryView({ scanData, onUnlocked, onBackToFormat }) {
                     </li>
                   );
                 })}
+              </ul>
+            </div>
+          )}
+
+          {mcp.length > 0 && (
+            <div className="asset-box" style={{ borderColor: 'rgba(96, 165, 250, 0.35)' }}>
+              <h3 style={{ color: 'var(--accent-blue)' }}>
+                <Bot size={20} className="icon-inline" aria-hidden="true" />
+                Servidores MCP dos agentes
+              </h3>
+              <p className="recovery-meta">
+                O <code className="inline-code">Restaurar_Tudo.bat</code> devolve os do Antigravity. Os do Claude Code você cola à
+                mão, com ele fechado.
+              </p>
+              <ul className="wifi-list">
+                {mcp.map((m) => (
+                  <li key={m.key}>
+                    <div>
+                      <strong>{m.title}</strong>
+                      <p className="recovery-meta" style={{ margin: 0 }}>{m.where}</p>
+                    </div>
+                    <div className="secret-actions">
+                      <button
+                        type="button"
+                        className="copy-btn"
+                        aria-label={`Copiar configuração de ${m.title}`}
+                        onClick={() => copySecret(m.text, 'Configuração')}
+                      >
+                        <Copy size={14} aria-hidden="true" /> Copiar
+                      </button>
+                    </div>
+                  </li>
+                ))}
               </ul>
             </div>
           )}

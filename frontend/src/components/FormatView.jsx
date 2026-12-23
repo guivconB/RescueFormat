@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { AlertTriangle, ArrowDown, Check, HardDrive, HelpCircle, IdCard, Shield, Stethoscope } from 'lucide-react';
 import { formatSize, friendlyName, isInside, licenseText } from '../lib/format';
-import { currentSelection, missingFromPackage } from '../lib/selection';
-import { listDrives, scanSystem } from '../services/api';
+import { currentSelection, isCovered, missingFromPackage } from '../lib/selection';
+import { checkRepos, listDrives, scanSystem, verifyBackup } from '../services/api';
+import { AgentsPanel } from './AgentsPanel';
 import { ExportPanel } from './ExportPanel';
+import { ReposPanel } from './ReposPanel';
 import { ScanDashboard, ScanSkeleton } from './ScanDashboard';
 import { useToast } from './Toast';
 import { UncoveredPanel } from './UncoveredPanel';
@@ -27,7 +29,7 @@ function HealthIndicator({ health }) {
   );
 }
 
-function FormatStepper({ hasScan, hasExported, isStale, isVerified, copyComplete }) {
+function FormatStepper({ hasScan, hasExported, isStale, isVerified, copyComplete, hasRepoRisk }) {
   const steps = [
     {
       num: 1,
@@ -48,9 +50,11 @@ function FormatStepper({ hasScan, hasExported, isStale, isVerified, copyComplete
       title: 'Executar Realizar_Backup.bat',
       desc: isVerified
         ? 'Backup verificado — pronto para formatar!'
-        : copyComplete
-          ? 'A cópia terminou, mas falta guardá-la fora do disco do Windows'
-          : 'Rode o script gerado e clique em verificar',
+        : hasRepoRisk
+          ? 'Há projetos com trabalho que só existe neste PC'
+          : copyComplete
+            ? 'A cópia terminou, mas falta guardá-la fora do disco do Windows'
+            : 'Rode o script gerado e clique em verificar',
       state: isVerified ? 'done' : hasExported ? 'active' : 'pending',
     },
   ];
@@ -115,7 +119,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
 
   const startScan = async () => {
     setIsScanning(true);
-    setScanProgress({ done: 0, total: 8, pct: 0, step: 'Iniciando varredura do sistema...' });
+    setScanProgress({ done: 0, total: 9, pct: 0, step: 'Iniciando varredura do sistema...' });
     patch({ exported: null, verification: null });
     try {
       const payload = await scanSystem(setScanProgress);
@@ -161,6 +165,18 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
     }));
   };
 
+  // A verificação confere de novo os projetos de fora do pacote e devolve a lista atualizada
+  const applyVerification = (data) => {
+    patch({ verification: data });
+    if (data.repos) onScanData((prev) => ({ ...prev, repos: data.repos }));
+  };
+
+  const recheckRepos = async () => {
+    const { repos } = await checkRepos();
+    onScanData((prev) => ({ ...prev, repos }));
+    if (verification && verification.exists) applyVerification(await verifyBackup(destination));
+  };
+
   const showUncovered = () => {
     const el = document.getElementById('uncovered-panel');
     if (!el) return;
@@ -197,6 +213,10 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
   const packed = (verification && verification.selection) || exported || null;
   const missing = scanData ? missingFromPackage(currentSelection(scanData, state), packed) : [];
   const hasExported = Boolean(packed) && missing.length === 0;
+  // Projetos com trabalho pendente que não estão no pacote também derrubam o selo
+  const reposAtRisk = (verification && verification.repos_at_risk) || [];
+  const repos = (scanData && scanData.repos) || [];
+  const covered = (item) => isCovered(item.path, scanData, state);
   const neededSpace = selectedSize + driversReserve;
   const autoCount = scanData && scanData.apps ? scanData.apps.auto.length - excludedPackages.length : 0;
   const selectedDrive = drives.find((d) => d.id === destination);
@@ -238,7 +258,8 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
         hasScan={Boolean(scanData)}
         hasExported={hasExported}
         isStale={missing.length > 0}
-        isVerified={hasExported && Boolean(verification && verification.ready)}
+        isVerified={hasExported && reposAtRisk.length === 0 && Boolean(verification && verification.ready)}
+        hasRepoRisk={hasExported && reposAtRisk.length > 0}
         copyComplete={hasExported && Boolean(verification && verification.copy_complete)}
       />
 
@@ -285,6 +306,10 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
             />
           )}
 
+          {repos.length > 0 && <ReposPanel repos={repos} isCovered={covered} onRecheck={recheckRepos} />}
+
+          <AgentsPanel gems={scanData.gems} excludedGems={excludedGems} agents={scanData.agents} isCovered={covered} />
+
           <div className="run-bar">
             <p>
               Backup selecionado: <strong>{formatSize(selectedSize) || '0 KB'}</strong> ({selectedCount} {selectedCount === 1 ? 'item' : 'itens'})
@@ -315,6 +340,9 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
             includedExtras={includedExtras}
             databases={uncovered.filter((e) => e.group === 'database')}
             partitions={uncovered.filter((e) => e.group === 'partition')}
+            pendingRepos={repos.filter((r) => r.pending)}
+            reposAtRisk={reposAtRisk}
+            hasMcp={((scanData.agents && scanData.agents.mcp) || []).some((m) => !excludedGems.includes(m.gem_id))}
             oversized={oversized}
             missing={missing}
             skipped={scanData.uncovered ? { count: skippedItems.length, size: sumSize(skippedItems) } : null}
@@ -323,7 +351,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
             excludedBookmarks={excludedBookmarks}
             onToggleBookmark={toggleKey('excludedBookmarks')}
             verification={verification}
-            onVerification={(data) => patch({ verification: data })}
+            onVerification={applyVerification}
             onExported={(selection) => patch({ exported: selection, verification: null })}
           />
         </main>

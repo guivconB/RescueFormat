@@ -45,6 +45,9 @@ export function ExportPanel({
   includedExtras,
   databases,
   partitions,
+  pendingRepos,
+  reposAtRisk,
+  hasMcp,
   oversized,
   missing,
   skipped,
@@ -124,13 +127,16 @@ export function ExportPanel({
   };
 
   const isStale = missing.length > 0;
-  const isReady = Boolean(verification && verification.ready) && !isStale;
+  const isReady = Boolean(verification && verification.ready) && !isStale && reposAtRisk.length === 0;
+  const riskyNames = (unverified) => reposAtRisk.filter((r) => r.unverified === unverified).map((r) => r.name);
   const locationWarning = !isStale && verification && verification.copy_complete && !verification.ready
     ? LOCATION_WARNING[verification.location] || LOCATION_WARNING.unknown
     : null;
   const pendingTitle = isStale
     ? 'Não formate ainda: falta salvar o que você marcou'
-    : locationWarning ? locationWarning.title : 'Falta concluir a cópia no destino';
+    : locationWarning ? locationWarning.title
+      : verification && verification.ready ? 'Não formate ainda: há trabalho que só existe neste PC'
+        : 'Falta concluir a cópia no destino';
 
   return (
     <form id="export-panel" className="export-container" onSubmit={submit}>
@@ -138,10 +144,10 @@ export function ExportPanel({
         <div className="asset-box secure-box">
           <h3 style={{ color: 'var(--accent-amber)' }}>
             <Lock size={20} className="icon-inline" aria-hidden="true" />
-            1. Proteger Wi-Fi e chave do Windows
+            1. Proteger Wi-Fi{hasMcp ? ', chave do Windows e servidores MCP' : ' e chave do Windows'}
           </h3>
           <p>
-            Senhas de Wi-Fi e chave de ativação vão criptografadas para <code className="inline-code">Segredos.enc</code>.
+            Senhas de Wi-Fi{hasMcp ? ', chave de ativação e servidores MCP dos agentes' : ' e chave de ativação'} vão criptografados para <code className="inline-code">Segredos.enc</code>.
             Deixe em branco se <strong>não quiser salvar</strong> esses dados.
           </p>
           <div className="password-row">
@@ -309,6 +315,18 @@ export function ExportPanel({
                   : <><AlertTriangle size={20} className="icon-inline status-partial" aria-hidden="true" />{pendingTitle}</>}
               </h3>
               {locationWarning && <p className="warning-msg">{locationWarning.text}</p>}
+              {riskyNames(false).length > 0 && (
+                <p className="warning-msg">
+                  Fora do backup e com trabalho que não está em nenhum servidor: {shortList(riskyNames(false), 5)}. Faça commit e push,
+                  ou inclua a pasta no backup e gere o pacote de novo. Depois, verifique outra vez.
+                </p>
+              )}
+              {riskyNames(true).length > 0 && (
+                <p className="warning-msg">
+                  Fora do backup, e o Git não conseguiu verificar: {shortList(riskyNames(true), 5)}. Inclua a pasta no backup ou
+                  confira o projeto e verifique outra vez.
+                </p>
+              )}
               {isStale && (
                 <p className="warning-msg">
                   Este backup não tem: {shortList(missing)}. Gere o pacote de novo e rode o Realizar_Backup.bat outra vez.
@@ -356,7 +374,7 @@ export function ExportPanel({
         </div>
       )}
 
-      <BeforeFormatChecklist databases={databases} partitions={partitions} />
+      <BeforeFormatChecklist repos={pendingRepos} databases={databases} partitions={partitions} />
     </form>
   );
 }

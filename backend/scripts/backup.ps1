@@ -36,7 +36,7 @@ function Pause-End {
 }
 
 function Wait-AppsClosed {
-    $names = 'chrome', 'msedge', 'firefox', 'Code'
+    $names = 'chrome', 'msedge', 'firefox', 'Code', 'Antigravity', 'agy'
     while (-not $Yes) {
         $open = @(Get-Process -Name $names -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ProcessName -Unique)
         if ($open.Count -eq 0) { return }
@@ -44,6 +44,30 @@ function Wait-AppsClosed {
         $answer = Read-Host 'Pressione Enter depois de fechar (ou digite P para continuar assim mesmo)'
         if ($answer -eq 'P' -or $answer -eq 'p') { return }
     }
+}
+
+# Copia uma pasta e devolve o código do robocopy (8 ou mais = falha).
+# /E subpastas, /R:1 /W:1 não trava em arquivo bloqueado, /XJ ignora junções (evita loops)
+function Copy-Folder([string]$From, [string]$To, [string[]]$Skip) {
+    $rcArgs = @($From, $To, '/E', '/COPY:DAT', '/R:1', '/W:1', '/XJ', '/NP', '/NFL', '/NDL', "/LOG+:$log", '/XD') + $excludeDirs
+    if ($Skip.Count -gt 0) { $rcArgs += $Skip + @('/XF') + $Skip }
+    & robocopy @rcArgs | Out-Null
+    return $LASTEXITCODE
+}
+
+# Pasta "projects" do Claude Code: uma subpasta por projeto, com a memória em "memory" e as conversas no resto.
+function Copy-ClaudeProjects([string]$From, [string]$To, [string]$Mode) {
+    $worst = 0
+    foreach ($project in @(Get-ChildItem -LiteralPath $From -Directory -Force)) {
+        if ($project.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        $memory = Join-Path $project.FullName 'memory'
+        $dest = Join-Path $To $project.Name
+        if ($Mode -eq 'history') { $code = Copy-Folder $project.FullName $dest @($memory) }
+        elseif (Test-Path -LiteralPath $memory) { $code = Copy-Folder $memory (Join-Path $dest 'memory') @() }
+        else { continue }
+        $worst = [Math]::Max($worst, $code)
+    }
+    return $worst
 }
 
 if (-not (Test-Admin) -and -not $NoElevate) {
@@ -90,13 +114,17 @@ foreach ($gem in $plan.gems) {
         continue
     }
 
-    # /E subpastas, /R:1 /W:1 não trava em arquivo bloqueado, /XJ ignora junções (evita loops)
-    $rcArgs = @($src, $dst, '/E', '/COPY:DAT', '/R:1', '/W:1', '/XJ', '/NP', '/NFL', '/NDL', "/LOG+:$log", '/XD') + $excludeDirs
+    # Logins e chaves nunca são copiados. Um backup de versão antiga na mesma pasta pode ter levado: apaga a cópia.
+    $credentials = @($gem.credentials | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    foreach ($file in $credentials) {
+        $old = $dst + $file.Substring($src.Length)
+        if (Test-Path -LiteralPath $old -PathType Leaf) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
+    }
     # Partes que o usuário desmarcou, ou que são copiadas como item separado
-    $skip = @($gem.exclude | Where-Object { $_ } | ForEach-Object { ([string]$_).TrimEnd('\') })
-    if ($skip.Count -gt 0) { $rcArgs += $skip + @('/XF') + $skip }
-    & robocopy @rcArgs | Out-Null
-    if ($LASTEXITCODE -ge 8) {
+    $skip = @($gem.exclude | Where-Object { $_ } | ForEach-Object { ([string]$_).TrimEnd('\') }) + $credentials
+    if ($gem.projects) { $code = Copy-ClaudeProjects $src $dst ([string]$gem.projects) }
+    else { $code = Copy-Folder $src $dst $skip }
+    if ($code -ge 8) {
         $failed += $label
         Add-Result $gem.gem_id 'failed'
         Write-Host " falhou (veja backup.log)" -ForegroundColor Red

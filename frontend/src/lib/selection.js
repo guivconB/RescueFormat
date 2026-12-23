@@ -1,4 +1,4 @@
-import { friendlyName } from './format.js';
+import { friendlyName, isInside } from './format.js';
 
 // O que está marcado na tela agora, no mesmo formato da `selection` que o backend grava no pacote.
 export function currentSelection(scanData, state) {
@@ -23,6 +23,18 @@ export function missingFromPackage(current, saved) {
     const packed = new Set(saved[kind] || []);
     return items.filter((i) => !packed.has(i.id)).map((i) => i.name);
   });
+}
+
+// A pasta vai inteira para o backup com o que está marcado agora? Mesma regra de is_covered (scanner.py). A busca de
+// projetos já pula as pastas que a cópia ignora, como node_modules.
+export function isCovered(path, scanData, state) {
+  const within = (folder) => path.toLowerCase() === folder.toLowerCase() || isInside(path, folder);
+  const gems = scanData.gems || [];
+  const holds = (item) => item.kind === 'dir' && !item.projects && within(item.path) && !(item.exclude || []).some(within);
+  if (gems.some((g) => !state.excludedGems.includes(g.gem_id) && holds(g))) return true;
+  // Uma pasta desmarcada em Ouro Puro fica de fora mesmo quando a pasta em volta dela está marcada
+  if (gems.some((g) => state.excludedGems.includes(g.gem_id) && within(g.path))) return false;
+  return (scanData.uncovered || []).some((e) => state.includedExtras.includes(e.gem_id) && holds(e));
 }
 
 // "A, B, C e mais 4"

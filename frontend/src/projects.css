@@ -1,0 +1,62 @@
+/* Projetos Git e agentes de IA. Reaproveita os grupos de uncovered.css. */
+.section.repos-panel,
+.section.agents-panel {
+  height: auto;
+  max-height: none;
+}
+
+.repos-recheck {
+  align-self: flex-start;
+  margin-bottom: 16px;
+}
+
+.file-list.repo-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  max-height: none;
+}
+
+.agents-panel > .repo-list {
+  margin-bottom: 20px;
+}
+
+.repo-list li {
+  min-width: 0;
+}
+
+/* Em tela estreita os selos descem para a linha de baixo, em vez de espremer o nome */
+.repo-list .check-row {
+  flex-wrap: wrap;
+}
+
+.repo-list .friendly-title {
+  flex: 1 1 auto;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.repo-pending {
+  margin: 0;
+  color: var(--accent-amber);
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.repo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.agent-tips {
+  margin: 8px 0 16px;
+  padding-left: 20px;
+  max-width: 75ch;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.agent-tips li + li {
+  margin-top: 6px;
+}

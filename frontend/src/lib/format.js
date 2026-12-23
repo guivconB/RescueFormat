@@ -1,8 +1,16 @@
 export const MIN_PASSWORD_LENGTH = 8;
 
 const FRIENDLY_NAMES = {
-  antigravity: 'Config. Antigravity',
-  claude_code: 'Config. Claude Code',
+  claude_code: 'Claude Code: configurações e skills',
+  claude_memory: 'Claude Code: memória dos projetos',
+  claude_history: 'Claude Code: conversas',
+  antigravity_config: 'Antigravity: skills, regras e projetos',
+  antigravity_rules: 'Antigravity: regras globais (GEMINI.md)',
+  agents_rules: 'Antigravity: regras globais (AGENTS.md)',
+  antigravity: 'Antigravity: conversas',
+  antigravity_ide: 'Antigravity IDE: conversas',
+  antigravity_cli: 'Antigravity CLI: conversas',
+  agent_skills: 'Skills compartilhadas entre agentes',
   ssh: 'Chaves SSH',
   gitconfig: 'Configuração do Git',
   android_emulator: 'Máquina Virtual Android',
@@ -37,7 +45,16 @@ const KNOWN_FOLDER_TARGETS = {
 
 // Passo a passo offline mostrado no Modo Pós-Formatação.
 export const RESTORE_TUTORIALS = {
-  antigravity: 'Abra o Explorador de Arquivos, navegue até %USERPROFILE%\\.gemini\\antigravity e cole a pasta do backup por cima da existente.',
+  claude_code: 'Instale o Claude Code e cole a pasta .claude em %USERPROFILE%. O login não é copiado: entre na sua conta de novo.',
+  claude_memory: 'Cole as pastas em %USERPROFILE%\\.claude\\projects. Se o seu nome de usuário mudou, use o Restaurar_Tudo.bat: ele ajusta o nome das pastas. O mesmo conteúdo está em Memoria_dos_Agentes, em texto simples.',
+  claude_history: 'Cole as pastas em %USERPROFILE%\\.claude\\projects. Antes de abrir o Claude Code, aumente cleanupPeriodDays no settings.json: por padrão, ele apaga conversas com mais de 30 dias.',
+  antigravity_config: 'Com o Antigravity fechado, cole a pasta em %USERPROFILE%\\.gemini\\config. Os servidores MCP estão no cofre de senhas.',
+  antigravity_rules: 'Cole o arquivo GEMINI.md em %USERPROFILE%\\.gemini.',
+  agents_rules: 'Cole o arquivo AGENTS.md em %USERPROFILE%\\.gemini.',
+  antigravity: 'Com o Antigravity fechado, cole a pasta em %USERPROFILE%\\.gemini\\antigravity. Depois, entre na sua conta de novo.',
+  antigravity_ide: 'Com o Antigravity fechado, cole a pasta em %USERPROFILE%\\.gemini\\antigravity-ide.',
+  antigravity_cli: 'Cole a pasta em %USERPROFILE%\\.gemini\\antigravity-cli. Depois, entre na sua conta de novo.',
+  agent_skills: 'Cole a pasta .agents em %USERPROFILE%.',
   android_emulator: 'Copie a pasta do Pen Drive e cole exatamente no mesmo caminho indicado abaixo. O Android Studio reconhecerá automaticamente.',
   android_sdk: 'Instale o Android Studio e cole o conteúdo em %LOCALAPPDATA%\\Android (ou baixe os pacotes de novo pelo SDK Manager).',
   start_menu: 'Cole os atalhos em %APPDATA%\\Microsoft\\Windows\\Start Menu se quiser recuperar a organização antiga do Menu Iniciar.',
@@ -51,7 +68,6 @@ export const RESTORE_TUTORIALS = {
   pasta_videos: 'Abra a pasta Vídeos do Windows novo e cole o conteúdo do backup.',
   pasta_music: 'Abra a pasta Músicas do Windows novo e cole o conteúdo do backup.',
   pasta_downloads: 'Abra a pasta Downloads do Windows novo e cole o conteúdo do backup.',
-  claude_code: 'Cole a pasta .claude em %USERPROFILE% antes de abrir o Claude Code. Se ele pedir, entre na sua conta de novo.',
   ssh: 'Cole a pasta .ssh em %USERPROFILE%. Suas chaves voltam a funcionar no Git e em servidores.',
   gitconfig: 'Cole o arquivo .gitconfig em %USERPROFILE% (nome, e-mail e preferências do Git).',
   chrome_bookmarks: 'Com o Chrome fechado, cole o arquivo Bookmarks em %LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default.',
@@ -83,8 +99,15 @@ export function friendlyName(gem) {
   return (typeof gem === 'object' && gem.name) || FRIENDLY_NAMES[id] || id.toUpperCase();
 }
 
-// Pastas que podem levar logins ou chaves sem criptografia para o destino do backup
-export const CREDENTIAL_GEMS = ['claude_code', 'ssh'];
+// Pastas que podem levar dados sensíveis sem criptografia para o destino do backup, com o motivo.
+// O login dos agentes de IA nunca é copiado (CREDENTIAL_FILES em backend/agents.py).
+const CONVERSATIONS_NOTE = 'O login não é copiado, mas as conversas vão sem criptografia. Guarde o backup em local seguro.';
+export const SENSITIVE_GEMS = {
+  ssh: 'Leva suas chaves de acesso sem criptografia. Guarde o backup em local seguro.',
+  claude_code: 'O login não é copiado. Se você colocou chaves no settings.json, elas vão sem criptografia.',
+  claude_history: CONVERSATIONS_NOTE,
+  antigravity: CONVERSATIONS_NOTE,
+};
 
 // Grupos de "O que ficou de fora", na ordem da tela. `rebuildable` só informa.
 // Bancos e WSL (`database`) e outras partições (`partition`) têm blocos próprios: DatabaseGroup.jsx e PartitionGroup.jsx.

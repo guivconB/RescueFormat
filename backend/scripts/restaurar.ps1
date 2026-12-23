@@ -23,7 +23,7 @@ function Pause-End {
 }
 
 function Wait-AppsClosed {
-    $names = 'chrome', 'msedge', 'firefox', 'Code'
+    $names = 'chrome', 'msedge', 'firefox', 'Code', 'Antigravity', 'agy'
     while (-not $Yes) {
         $open = @(Get-Process -Name $names -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ProcessName -Unique)
         if ($open.Count -eq 0) { return }
@@ -95,6 +95,30 @@ function Get-RestoreTarget($gem) {
     return $null
 }
 
+# O Claude Code dá a cada projeto uma pasta com o caminho dele no nome, trocando o que não é letra
+# ou número por "-". Se o usuário mudou, a pasta antiga não corresponde a nenhum projeto.
+function Get-ProjectFolderName([string]$Name, [string]$OldHome) {
+    $old = [regex]::Replace($OldHome, '[^a-zA-Z0-9]', '-')
+    $new = [regex]::Replace($env:USERPROFILE, '[^a-zA-Z0-9]', '-')
+    # Acima de 200 caracteres o nome termina com um código calculado do caminho: não dá para refazer aqui
+    if ($Name.Length -gt 200) { return $Name }
+    if ($Name -eq $old) { return $new }
+    if ($Name.StartsWith("$old-", [StringComparison]::OrdinalIgnoreCase)) { return $new + $Name.Substring($old.Length) }
+    return $Name
+}
+
+# Devolve o pior código do robocopy. /XC /XN /XO: só acrescenta, sem trocar o que já existe no PC novo.
+function Restore-ClaudeProjects([string]$From, [string]$To, [string]$OldHome) {
+    $worst = 0
+    foreach ($project in @(Get-ChildItem -LiteralPath $From -Directory -Force)) {
+        $dest = Join-Path $To (Get-ProjectFolderName $project.Name $OldHome)
+        $rcArgs = @($project.FullName, $dest, '/E', '/COPY:DAT', '/XC', '/XN', '/XO', '/R:1', '/W:1', '/XJ', '/NP', '/NFL', '/NDL', "/LOG+:$log")
+        & robocopy @rcArgs | Out-Null
+        $worst = [Math]::Max($worst, $LASTEXITCODE)
+    }
+    return $worst
+}
+
 if (-not (Test-Admin) -and -not $NoElevate -and -not $DryRun) {
     try {
         Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
@@ -128,8 +152,8 @@ if (Test-Path -LiteralPath $drivers) {
 # 2. Wi-Fi e chave do Windows
 Step 'Redes Wi-Fi e chave do Windows'
 $vaultPath = Join-Path $root 'Segredos.enc'
+$secrets = $null
 if (Test-Path -LiteralPath $vaultPath) {
-    $secrets = $null
     for ($try = 1; $try -le 3 -and -not $secrets; $try++) {
         $pass = $Password
         if (-not $pass) {
@@ -178,15 +202,40 @@ foreach ($gem in $plan.gems) {
             Write-Host ' ok' -ForegroundColor Green
         } catch { $failed += $label; Write-Host ' falhou' -ForegroundColor Red }
     } else {
+        if ($gem.projects) {
+            $oldHome = ([string]$gem.path).Substring(0, ([string]$gem.path).Length - ([string]$gem.relative).Length).TrimEnd('\')
+            if ((Restore-ClaudeProjects $src $target $oldHome) -ge 8) { $failed += $label; Write-Host ' falhou (veja restauracao.log)' -ForegroundColor Red }
+            else { Write-Host ' ok' -ForegroundColor Green }
+            continue
+        }
         # Sem /MIR: nunca apaga nada que já exista no PC novo
         $rcArgs = @($src, $target.TrimEnd('\'), '/E', '/COPY:DAT', '/R:1', '/W:1', '/XJ', '/NP', '/NFL', '/NDL', "/LOG+:$log")
         # Partes desmarcadas podem ter sobrado de um backup anterior na mesma pasta: não restaurar
         $base = ([string]$gem.path).TrimEnd('\')
-        $skip = @($gem.exclude | Where-Object { $_ } | ForEach-Object { $src + ([string]$_).TrimEnd('\').Substring($base.Length) })
+        $skip = @(@($gem.exclude) + @($gem.credentials) | Where-Object { $_ } | ForEach-Object { $src + ([string]$_).TrimEnd('\').Substring($base.Length) })
         if ($skip.Count -gt 0) { $rcArgs += @('/XD') + $skip + @('/XF') + $skip }
         & robocopy @rcArgs | Out-Null
         if ($LASTEXITCODE -ge 8) { $failed += $label; Write-Host ' falhou (veja restauracao.log)' -ForegroundColor Red }
         else { Write-Host ' ok' -ForegroundColor Green }
+    }
+}
+
+# Servidores MCP dos agentes de IA: estavam no cofre porque podem ter chaves
+if ($secrets) {
+    foreach ($file in @($secrets.mcp_files | Where-Object { $_ })) {
+        if ($file.relative -ne '.gemini\config\mcp_config.json') { continue }  # só o caminho conhecido
+        $target = Join-Path $env:USERPROFILE $file.relative
+        if ($DryRun) { Write-Host "Servidores MCP do Antigravity -> $target"; continue }
+        if (Test-Path -LiteralPath $target) { Write-Host 'Servidores MCP do Antigravity: já há uma configuração neste PC, mantida.' -ForegroundColor Yellow; continue }
+        try {
+            New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
+            [IO.File]::WriteAllText($target, [string]$file.content, (New-Object Text.UTF8Encoding $false))
+            Write-Host 'Servidores MCP do Antigravity restaurados.' -ForegroundColor Green
+        } catch { $failed += 'servidores MCP do Antigravity' }
+    }
+    $claudeMcp = @($secrets.mcp_servers | Where-Object { $_ })
+    if ($claudeMcp.Count -gt 0) {
+        Write-Host "$($claudeMcp.Count) servidor(es) MCP do Claude Code no cofre. Copie a configuração pelo Guia_de_Sobrevivencia.html ou pelo RescueFormat, em Restaurar." -ForegroundColor Yellow
     }
 }
 

@@ -9,10 +9,12 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
+import agents
 import bookmarks
 import cleaner
 import cleanup_actions
 import offline_guide
+import repos
 import scanner
 import vault
 from drives import list_drives, max_file_size, on_windows_disk
@@ -127,6 +129,10 @@ class UnlockRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=256)
 
 
+class RepoOpenRequest(BaseModel):
+    repo_id: str = Field(..., min_length=1, max_length=64)
+
+
 class BackupOpenRequest(BaseModel):
     destination: str | None = Field(None, max_length=16)
 
@@ -198,11 +204,62 @@ def get_drives():
     return {"status": "success", "drives": _destinations(), "drivers_reserve": DRIVERS_RESERVE}
 
 
-def _extract_secrets(scan: dict) -> dict:
+def _scanned_repos() -> list[dict]:
+    if _last_scan is None:
+        raise HTTPException(409, "Nenhuma varredura nesta sessão. Clique em 'Mapear Sistema Agora' e tente de novo.")
+    return _last_scan.get("repos") or []
+
+
+@app.post("/api/repos/check")
+def check_repos():
+    """Confere de novo os projetos Git já encontrados, sem refazer a varredura."""
+    partitions = {r["id"]: r.get("partition", False) for r in _scanned_repos()}
+    found = [{**r, "partition": partitions[r["id"]]}
+             for r in repos.inspect_all([r["path"] for r in _scanned_repos()]) if r["error"] != "missing"]
+    _last_scan["repos"] = found
+    return {"status": "success", "repos": found}
+
+
+@app.post("/api/repos/open")
+def open_repo(req: RepoOpenRequest):
+    """Abre no Explorador a pasta de um projeto Git da última varredura."""
+    repo = next((r for r in _scanned_repos() if r["id"] == req.repo_id), None)
+    if repo is None:
+        raise HTTPException(400, "Projeto desconhecido. Refaça a varredura.")
+    try:
+        cleanup_actions.open_in_explorer(repo["path"])
+    except cleanup_actions.CleanupError as e:
+        raise HTTPException(400, str(e))
+    return {"status": "success"}
+
+
+def _repos_at_risk(plan: dict) -> tuple[list[dict], list[dict] | None]:
+    """Projetos com trabalho que só existe neste PC e que não estão no pacote. Confere na hora, porque
+    a pessoa pode ter feito o push depois da varredura. Sem varredura nesta sessão, vale o que o
+    plano registrou: os caminhos de um plano lido do disco não são usados para rodar o Git.
+    Devolve os projetos em risco e a lista da varredura atualizada (None sem varredura)."""
+    def risky(repo: dict) -> bool:
+        return bool(repo.get("pending") or repo.get("error")) and repo.get("error") != "missing"
+
+    live = _last_scan is not None and "repos" in _last_scan
+    known = _last_scan["repos"] if live else plan.get("repos") or []
+    outside = [r for r in known if risky(r) and not r.get("partition")
+               and not scanner.is_covered(r["path"], plan.get("gems") or [])]
+    if live and outside:
+        fresh = {r["id"]: {**r, "partition": False} for r in repos.inspect_all([r["path"] for r in outside])}
+        _last_scan["repos"] = known = [fresh.get(r["id"], r) for r in known]
+        outside = [r for r in fresh.values() if risky(r)]
+    at_risk = [{"id": r["id"], "name": r["name"], "unverified": bool(r.get("error"))} for r in outside]
+    return at_risk, known if live else None
+
+
+def _extract_secrets(scan: dict, gems: list[dict]) -> dict:
+    """O que vai para o cofre. `gems` são as marcadas: sem a pasta do agente, o MCP dele não vai."""
     key = scan.get("windows_key")
     return {
         "windows_key": key if key and key != NO_WINDOWS_KEY else None,
         "wifi_passwords": scan.get("wifi_passwords") or [],
+        **agents.read_mcp(gems),
     }
 
 
@@ -290,8 +347,10 @@ def export_plan(req: ExportRequest):
 
     excluded_packages = set(req.excluded_packages)
     apps = _last_scan.get("apps", {"auto": [], "manual": []})
-    secrets_data = _extract_secrets(_last_scan)
-    has_secret_content = bool(secrets_data["windows_key"] or secrets_data["wifi_passwords"])
+    chosen_gems = [g for g in _last_scan.get("gems", []) if g["gem_id"] not in excluded_gems]
+    secrets_data = _extract_secrets(_last_scan, chosen_gems)
+    has_mcp = bool(secrets_data["mcp_files"] or secrets_data["mcp_servers"])
+    has_secret_content = bool(secrets_data["windows_key"] or secrets_data["wifi_passwords"] or has_mcp)
     save_secrets = bool(password) and has_secret_content
 
     plan = {k: v for k, v in _last_scan.items() if k not in ("windows_key", "wifi_passwords", "uncovered")}
@@ -319,6 +378,7 @@ def export_plan(req: ExportRequest):
         plan["winget_exported"] = programs is not None
         plan["bookmarks"], bookmark_notes = bookmarks.export(
             export_dir, _last_scan.get("bookmarks") or [], req.excluded_bookmarks)
+        agents.export_memory(export_dir, chosen_gems)
         with open(os.path.join(export_dir, PLAN_NAME), "w", encoding="utf-8") as f:
             json.dump(plan, f, indent=4, ensure_ascii=False)
         offline_guide.write_guide(os.path.join(export_dir, GUIDE_NAME), plan)
@@ -327,10 +387,11 @@ def export_plan(req: ExportRequest):
         raise HTTPException(500, f"Não foi possível gravar em {export_dir}: {e}")
 
     notes = []
+    kinds = "senhas de Wi-Fi, chave do Windows e servidores MCP" if has_mcp else "senhas de Wi-Fi e chave do Windows"
     if save_secrets:
-        notes.append("senhas de Wi-Fi e chave do Windows salvas criptografadas")
+        notes.append(f"{kinds} no cofre criptografado")
     elif has_secret_content:
-        notes.append("senhas de Wi-Fi e chave do Windows NÃO salvas (sem senha)")
+        notes.append(f"{kinds} NÃO salvos (sem senha)")
     if programs is None:
         notes.append("lista do winget não gerada (winget indisponível)")
     notes += bookmark_notes
@@ -533,6 +594,7 @@ def verify_backup(destination: str = Query("project", max_length=16)):
          "detail": _LOCATION_DETAILS[location]},
     ]
     not_included = plan.get("not_included") or []
+    repos_at_risk, scanned_repos = _repos_at_risk(plan)
     return {
         "status": "success",
         "exists": True,
@@ -550,6 +612,9 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         # Não travam o selo, porque o app não sabe se o usuário já exportou: a tela só lembra.
         "databases": [i.get("name") or "" for i in not_included if i.get("group") == "database"],
         "partitions": [i.get("name") or "" for i in not_included if i.get("group") == "partition"],
+        # Também derruba o selo na tela: esse trabalho se perderia na formatação
+        "repos_at_risk": repos_at_risk,
+        "repos": scanned_repos,
         "copy_started": result is not None,
         "checks": checks,
     }

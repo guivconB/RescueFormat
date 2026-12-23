@@ -11,7 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import threading
 
+import agents
 import databases
+import repos
 from drives import list_drives
 from winutil import decode_output as _decode, is_reparse_dir, powershell_json as _powershell_json, run_cmd as _run
 
@@ -27,9 +29,8 @@ COPY_EXCLUDE_DIRS = ["node_modules", ".cache", "__pycache__", ".venv", "venv",
 # Ouro puro: configurações cruciais, relativas ao perfil do usuário.
 # gem_id: (caminho relativo, "dir" ou "file", opcional)
 # Opcionais vêm desmarcados: são grandes e podem ser baixados de novo.
+# As pastas dos agentes de IA (Claude Code e Antigravity) ficam em agents.py.
 HIDDEN_GEMS = {
-    "antigravity": (r".gemini\antigravity", "dir", False),
-    "claude_code": (r".claude", "dir", False),
     "ssh": (r".ssh", "dir", False),
     "gitconfig": (r".gitconfig", "file", False),
     "vscode": (r".vscode", "dir", False),
@@ -434,6 +435,17 @@ def folder_stats(path: str, exclude_names=COPY_EXCLUDE_DIRS, exclude_paths=()) -
     return total, largest
 
 
+def _gem_stats(gem: dict) -> tuple[int, int]:
+    """Tamanho e maior arquivo do que o backup.ps1 vai mesmo copiar deste item."""
+    if gem.get("projects") == "memory":
+        stats = [folder_stats(path) for path in agents.memory_dirs(gem["path"])]
+        return sum(size for size, _ in stats), max((largest for _, largest in stats), default=0)
+    skip = [*gem.get("exclude", ()), *gem.get("credentials", ())]
+    if gem.get("projects") == "history":
+        skip += agents.memory_dirs(gem["path"])
+    return folder_stats(gem["path"], exclude_paths=skip)
+
+
 def find_gems(home: str, known_folders: dict | None = None, with_sizes: bool = True) -> list[dict]:
     """Localiza as pastas de backup por caminho exato (não por busca no disco),
     evitando pegar toda pasta `.vscode` de projeto. Remove itens que já estão
@@ -460,9 +472,17 @@ def find_gems(home: str, known_folders: dict | None = None, with_sizes: bool = T
         })
 
     gems = [g for g in found if not any(_is_inside(g["path"], o["path"]) for o in found if o["kind"] == "dir")]
+    # As pastas dos agentes ficam uma dentro da outra de propósito, cada uma com o que não copia
+    gems += [g for g in agents.find_gems(home) if not any(
+        _path_key(g["path"]) == _path_key(o["path"]) or _is_inside(g["path"], o["path"])
+        for o in gems if o["kind"] == "dir")]
+    for gem in gems:
+        credentials = agents.credentials_in(gem["path"], home) if gem["kind"] == "dir" else []
+        if credentials:
+            gem["credentials"] = credentials
     if with_sizes:
         with ThreadPoolExecutor(max_workers=8) as pool:
-            for gem, (size, largest) in zip(gems, pool.map(lambda g: folder_stats(g["path"]), gems)):
+            for gem, (size, largest) in zip(gems, pool.map(_gem_stats, gems)):
                 gem.update(size=size, largest=largest)
     return gems
 
@@ -571,7 +591,10 @@ def find_uncovered(home: str, gems: list[dict], system_root: str | None = None) 
             "relative": _relative_to(path, home) if in_home and group != "cloud" else None,
             "group": group,
         })
-        inner_gems.append(inner)
+        credentials = agents.credentials_in(path, home) if kind == "dir" else []
+        if credentials:
+            found[-1]["credentials"] = credentials
+        inner_gems.append(inner + credentials)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         sizes = pool.map(lambda item, inner: folder_stats(item["path"], exclude_paths=inner), found, inner_gems)
@@ -635,6 +658,7 @@ def merge_extras(gems: list[dict], excluded_ids: set, extras: list[dict]) -> lis
                 absorbed.add(gem["gem_id"])
                 item["size"] += gem.get("size", 0)
                 item["largest"] = max(item.get("largest", 0), gem.get("largest", 0))
+                item["exclude"] += gem.get("exclude", ())
             else:
                 item["exclude"].append(gem["path"])
         merged.append(item)
@@ -642,9 +666,52 @@ def merge_extras(gems: list[dict], excluded_ids: set, extras: list[dict]) -> lis
     return kept + merged
 
 
+# --- Projetos Git ---------------------------------------------------------------
+
+def list_repos(home: str, system_root: str | None = None) -> list[dict]:
+    """Projetos Git do perfil, da raiz do disco e das outras partições do disco do Windows."""
+    if system_root is None:
+        system_root = os.environ.get("SystemDrive", "C:") + "\\"
+
+    def skip(name: str) -> bool:
+        return name.startswith("$") or name in SYSTEM_ROOT_SKIP or name in BACKUP_NAMES
+
+    folders = [(home, False)]
+    # Pastas ocultas do perfil são de programas: só interessa se a própria pasta for um projeto
+    folders += [(path, not os.path.basename(path).startswith(".")) for path, kind
+                in _first_level(home, lambda name: name == "appdata" or name in BACKUP_NAMES) if kind == "dir"]
+    folders += [(path, True) for path, kind in _first_level(system_root, skip)
+                if kind == "dir" and not _is_inside(home, path)]
+    partitions = [d["id"] for d in list_drives() if d["windows_disk"]]
+    folders += [(path, True) for root in partitions for path, kind in _first_level(root, skip) if kind == "dir"]
+
+    found = repos.inspect_all(repos.find_repos(folders, _is_link_dir))
+    for repo in found:
+        # A partição em si só avisa (partition_items), então um projeto dela também não trava o selo
+        repo["partition"] = any(_is_inside(repo["path"], root) for root in partitions)
+    return found
+
+
+def is_covered(path: str, gems: list[dict]) -> bool:
+    """A pasta vai inteira para o backup dentro de algum destes itens? Mesma regra de isCovered em
+    frontend/src/lib/selection.js."""
+    skipped = {name.lower() for name in COPY_EXCLUDE_DIRS}
+
+    def same_or_inside(child: str, parent: str) -> bool:
+        return _path_key(child) == _path_key(parent) or _is_inside(child, parent)
+
+    for gem in gems:
+        if gem["kind"] != "dir" or gem.get("projects") or not same_or_inside(path, gem["path"]):
+            continue
+        parts = os.path.relpath(path, gem["path"]).lower().split(os.sep)
+        if not skipped.intersection(parts) and not any(same_or_inside(path, e) for e in gem.get("exclude", ())):
+            return True
+    return False
+
+
 # --- Varredura ----------------------------------------------------------------
 
-SCAN_STEPS = 8  # etapas do progresso em fast_scan
+SCAN_STEPS = 9  # etapas do progresso em fast_scan
 
 CATEGORIES = {
     ".pdf": "documents", ".docx": "documents", ".txt": "documents", ".xlsx": "documents",
@@ -740,6 +807,7 @@ def fast_scan(start_path, max_depth=6, on_progress=None):
         f_walk = pool.submit(tracked, "Arquivos e caches mapeados", walk_files, start_path, max_depth, downloads)
         f_gems = pool.submit(tracked, "Pastas de backup medidas", find_gems, home)
         f_uncovered = pool.submit(tracked, "Pastas fora do backup listadas", list_uncovered, home, known_gems)
+        f_repos = pool.submit(tracked, "Projetos Git verificados", list_repos, home)
         f_registry = pool.submit(tracked, "Programas do Registro lidos", get_installed_apps)
         f_winget = pool.submit(tracked, "Pacotes do winget consultados", get_winget_packages)
         f_license = pool.submit(tracked, "Licença do Windows verificada", get_windows_license)
@@ -752,6 +820,8 @@ def fast_scan(start_path, max_depth=6, on_progress=None):
             **f_walk.result(),
             "gems": f_gems.result(),
             "uncovered": f_uncovered.result(),
+            "repos": f_repos.result(),
+            "agents": agents.summary(known_gems),
             "installed_apps": registry_apps,
             "apps": classify_apps(registry_apps, f_winget.result()),
             "windows_key": windows_key,

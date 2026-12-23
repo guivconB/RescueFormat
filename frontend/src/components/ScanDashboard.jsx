@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Archive, Box, CheckCircle, Code2, DownloadCloud, FileText, Film, KeyRound, Search, Sparkles, Trash2 } from 'lucide-react';
-import { CREDENTIAL_GEMS, formatSize, friendlyName } from '../lib/format';
+import { formatSize, friendlyName, SENSITIVE_GEMS } from '../lib/format';
 import { PathLine } from './PathLine';
 
 const SEARCH_FROM = 6;
@@ -179,10 +179,10 @@ export function ScanDashboard({
                   {g.optional && <span className="badge badge-muted" title="Grande e pode ser baixado de novo">opcional</span>}
                   <span className="badge badge-emerald">{formatSize(g.size)}</span>
                 </label>
-                {checked && CREDENTIAL_GEMS.includes(g.gem_id) && (
+                {checked && SENSITIVE_GEMS[g.gem_id] && (
                   <p className="credential-note">
                     <KeyRound size={14} aria-hidden="true" />
-                    Pode levar credenciais de login sem criptografia para o destino. Guarde o backup em local seguro.
+                    {SENSITIVE_GEMS[g.gem_id]}
                   </p>
                 )}
                 <PathLine path={g.path} />

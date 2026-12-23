@@ -55,6 +55,8 @@ export const unlockSecrets = (password) => request('/unlock', { password });
 export const exportPlan = (options) => request('/export', options);
 export const verifyBackup = (destination) => request(`/backup/verify?destination=${encodeURIComponent(destination)}`);
 export const openBackupFolder = (destination = null) => request('/backup/open', { destination });
+export const checkRepos = () => request('/repos/check', {});
+export const openRepo = (repoId) => request('/repos/open', { repo_id: repoId });
 
 // Modo Limpeza: o navegador só manda IDs; os caminhos ficam no backend.
 export const scanCleanup = (onProgress) => (onProgress

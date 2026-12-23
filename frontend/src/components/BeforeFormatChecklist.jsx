@@ -1,4 +1,4 @@
-import { ClipboardCheck, Database, HardDrive, KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
+import { ClipboardCheck, Database, GitBranch, HardDrive, KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
 import '../bookmarks.css';
 import { exportTitle } from '../lib/format';
 
@@ -21,9 +21,14 @@ const ITEMS = [
   },
 ];
 
-export function BeforeFormatChecklist({ databases = [], partitions = [] }) {
+export function BeforeFormatChecklist({ repos = [], databases = [], partitions = [] }) {
   const names = (list) => list.map((i) => i.name).join(', ');
   const items = [
+    ...(repos.length > 0 ? [{
+      Icon: GitBranch,
+      title: 'Projetos com trabalho só neste PC',
+      text: `Há alterações, commits ou stash fora do servidor em: ${names(repos)}. Faça commit e push antes de formatar.`,
+    }] : []),
     ...(databases.length > 0 ? [{
       Icon: Database,
       title: exportTitle(databases),

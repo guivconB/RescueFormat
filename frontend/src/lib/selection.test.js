@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { currentSelection, missingFromPackage, shortList } from './selection.js';
+import { currentSelection, isCovered, missingFromPackage, shortList } from './selection.js';
 
 const scan = {
   gems: [{ gem_id: 'pasta_documents' }, { gem_id: 'ssh' }],
@@ -43,4 +43,19 @@ test('sem pacote não há o que comparar, e varredura mínima não quebra', () =
 test('lista curta', () => {
   assert.equal(shortList(['A', 'B', 'C']), 'A, B, C');
   assert.equal(shortList(['A', 'B', 'C', 'D', 'E']), 'A, B, C e mais 2');
+});
+
+test('sabe se uma pasta vai para o backup com a seleção atual', () => {
+  const data = {
+    gems: [{ gem_id: 'pasta_documents', kind: 'dir', path: 'C:\\U\\OneDrive\\Documentos' },
+      { gem_id: 'claude_memory', kind: 'dir', path: 'C:\\U\\.claude\\projects', projects: 'memory' }],
+    uncovered: [{ gem_id: 'extra_1', kind: 'dir', path: 'C:\\U\\OneDrive' }],
+  };
+  const covered = (path, excludedGems = [], includedExtras = []) => isCovered(path, data, { excludedGems, includedExtras });
+  assert.equal(covered('c:\\u\\onedrive\\documentos\\app'), true);
+  assert.equal(covered('C:\\U\\OneDrive\\Documentos2'), false);
+  assert.equal(covered('C:\\U\\OneDrive\\app'), false);
+  assert.equal(covered('C:\\U\\OneDrive\\app', [], ['extra_1']), true);
+  assert.equal(covered('C:\\U\\OneDrive\\Documentos\\app', ['pasta_documents'], ['extra_1']), false);
+  assert.equal(covered('C:\\U\\.claude\\projects\\x'), false);
 });

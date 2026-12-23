@@ -8,8 +8,16 @@ para descriptografar localmente no navegador usando Web Crypto API (Fernet v2).
 import json
 
 FRIENDLY_NAMES = {
-    "antigravity": "Config. Antigravity",
-    "claude_code": "Config. Claude Code",
+    "claude_code": "Claude Code: configurações e skills",
+    "claude_memory": "Claude Code: memória dos projetos",
+    "claude_history": "Claude Code: conversas",
+    "antigravity_config": "Antigravity: skills, regras e projetos",
+    "antigravity_rules": "Antigravity: regras globais (GEMINI.md)",
+    "agents_rules": "Antigravity: regras globais (AGENTS.md)",
+    "antigravity": "Antigravity: conversas",
+    "antigravity_ide": "Antigravity IDE: conversas",
+    "antigravity_cli": "Antigravity CLI: conversas",
+    "agent_skills": "Skills compartilhadas entre agentes",
     "ssh": "Chaves SSH",
     "gitconfig": "Configuração do Git",
     "android_emulator": "Máquina Virtual Android",
@@ -43,7 +51,16 @@ KNOWN_FOLDER_TARGETS = {
 }
 
 RESTORE_TUTORIALS = {
-    "antigravity": r"Abra o Explorador de Arquivos, navegue até %USERPROFILE%\.gemini\antigravity e cole a pasta do backup por cima da existente.",
+    "claude_code": "Instale o Claude Code e cole a pasta .claude em %USERPROFILE%. O login não é copiado: entre na sua conta de novo.",
+    "claude_memory": "Cole as pastas em %USERPROFILE%\\.claude\\projects. Se o seu nome de usuário mudou, use o Restaurar_Tudo.bat: ele ajusta o nome das pastas. O mesmo conteúdo está em Memoria_dos_Agentes, em texto simples.",
+    "claude_history": "Cole as pastas em %USERPROFILE%\\.claude\\projects. Antes de abrir o Claude Code, aumente cleanupPeriodDays no settings.json: por padrão, ele apaga conversas com mais de 30 dias.",
+    "antigravity_config": "Com o Antigravity fechado, cole a pasta em %USERPROFILE%\\.gemini\\config. Os servidores MCP estão no cofre de senhas.",
+    "antigravity_rules": "Cole o arquivo GEMINI.md em %USERPROFILE%\\.gemini.",
+    "agents_rules": "Cole o arquivo AGENTS.md em %USERPROFILE%\\.gemini.",
+    "antigravity": "Com o Antigravity fechado, cole a pasta em %USERPROFILE%\\.gemini\\antigravity. Depois, entre na sua conta de novo.",
+    "antigravity_ide": "Com o Antigravity fechado, cole a pasta em %USERPROFILE%\\.gemini\\antigravity-ide.",
+    "antigravity_cli": "Cole a pasta em %USERPROFILE%\\.gemini\\antigravity-cli. Depois, entre na sua conta de novo.",
+    "agent_skills": "Cole a pasta .agents em %USERPROFILE%.",
     "android_emulator": "Copie a pasta do Pen Drive e cole exatamente no mesmo caminho indicado abaixo. O Android Studio reconhecerá automaticamente.",
     "android_sdk": r"Instale o Android Studio e cole o conteúdo em %LOCALAPPDATA%\Android (ou baixe os pacotes de novo pelo SDK Manager).",
     "start_menu": r"Cole os atalhos em %APPDATA%\Microsoft\Windows\Start Menu se quiser recuperar a organização antiga do Menu Iniciar.",
@@ -57,7 +74,6 @@ RESTORE_TUTORIALS = {
     "pasta_videos": "Abra a pasta Vídeos do Windows novo e cole o conteúdo do backup.",
     "pasta_music": "Abra a pasta Músicas do Windows novo e cole o conteúdo do backup.",
     "pasta_downloads": "Abra a pasta Downloads do Windows novo e cole o conteúdo do backup.",
-    "claude_code": r"Cole a pasta .claude em %USERPROFILE% antes de abrir o Claude Code. Se ele pedir, entre na sua conta de novo.",
     "ssh": r"Cole a pasta .ssh em %USERPROFILE%. Suas chaves voltam a funcionar no Git e em servidores.",
     "gitconfig": r"Cole o arquivo .gitconfig em %USERPROFILE% (nome, e-mail e preferências do Git).",
     "chrome_bookmarks": r"Com o Chrome fechado, cole o arquivo Bookmarks em %LOCALAPPDATA%\Google\Chrome\User Data\Default.",
@@ -152,7 +168,12 @@ def _checklist(plan: dict) -> list[dict]:
     skipped = plan.get("not_included") or []
     exports = [i for i in skipped if i.get("group") == "database"]
     partitions = [i.get("name") or "" for i in skipped if i.get("group") == "partition"]
+    pending = [r.get("name") or "" for r in plan.get("repos") or [] if r.get("pending")]
     found = []
+    if pending:
+        found.append({"title": "Projetos com trabalho só neste PC",
+                      "text": f"Havia alterações, commits ou stash fora do servidor em: {', '.join(pending)}. "
+                              "Faça commit e push antes de formatar."})
     if exports:
         kinds = [("Bancos de dados", any(i.get("engine") != "wsl" for i in exports)),
                  ("Linux (WSL)", any(i.get("engine") == "wsl" for i in exports))]
@@ -655,6 +676,19 @@ _TEMPLATE = r"""<!doctype html>
             wBox.append(ul);
             out.append(wBox);
           }
+          const mcp = [
+            ...(secrets.mcp_files || []).map((f) => ['Servidores MCP do Antigravity', '%USERPROFILE%\\' + f.relative, f.content]),
+            ...(secrets.mcp_servers || []).map((s) => ['Servidor MCP do Claude Code: ' + s.name,
+              '"mcpServers"' + (s.project ? ' do projeto ' + s.project : '') + ', no arquivo %USERPROFILE%\\.claude.json',
+              JSON.stringify(s.name) + ': ' + JSON.stringify(s.config, null, 2)]),
+          ];
+          mcp.forEach(([title, where, text]) => {
+            const box = el('div', 'item');
+            const cp = el('button', 'btn', 'Copiar configuração'); cp.type = 'button';
+            cp.addEventListener('click', () => copyText(text, cp));
+            box.append(el('h3', '', title), el('p', 'desc', 'Com o agente fechado, cole em ' + where + '.'), cp);
+            out.append(box);
+          });
           out.classList.remove('hidden');
         } catch {
           showErr('Não foi possível abrir o cofre. Confira o arquivo e a senha.');
