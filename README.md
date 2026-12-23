@@ -8,12 +8,14 @@ RescueFormat ajuda a cuidar do PC em três situações: **só limpar** (liberar 
 - **Saúde do disco:** Mostra se o Windows aponta problema físico em algum disco antes de você formatar em vão.
 - **O que ficou de fora:** Lista pastas do seu perfil e da raiz do disco que o backup não levaria sozinho, para você decidir antes de perder algo.
 - **Bancos de dados e WSL:** Encontra MySQL, MariaDB, MongoDB, PostgreSQL, SQL Server, Docker e as distribuições do WSL, que o backup não copia, e ensina a exportar cada um.
+- **Projetos Git:** Mostra quais projetos têm alterações, commits sem push ou stash que só existem no seu PC, e entrega os comandos prontos para você enviar.
+- **Memória dos agentes de IA:** Salva a memória, as skills e as conversas do Claude Code e do Antigravity, sem copiar o login, e devolve tudo mesmo que seu nome de usuário mude.
 - **Outras partições:** Avisa quais unidades ficam no mesmo disco físico do Windows e se perdem se você apagar todas as partições na instalação.
 - **Favoritos do Chrome e do Edge:** Salva os favoritos de todos os perfis em arquivos que qualquer navegador importa.
 - **Extrator de Wi-Fi:** Captura e revela todas as senhas de Wi-Fi que seu PC já conectou.
 - **Auto-Backup de Drivers:** Exporta todos os drivers nativos da sua placa-mãe via DISM.
 - **Backup e restauração em um clique:** Gera scripts que copiam as pastas escolhidas (robocopy), exportam drivers e, no PC formatado, devolvem tudo ao lugar e reinstalam os programas via `winget`.
-- **Cofre criptografado:** Senhas de Wi-Fi e a chave do Windows ficam em `Segredos.enc`, protegidas por uma senha sua.
+- **Cofre criptografado:** Senhas de Wi-Fi, a chave do Windows e os servidores MCP dos agentes ficam em `Segredos.enc`, protegidas por uma senha sua.
 
 ## 📋 Requisitos
 
@@ -62,26 +64,31 @@ Ao abrir a interface no navegador (`http://localhost:5173`), escolha **Preparar 
 - 🔵 **Arquivos Pesados:** Tudo acima de 100MB no seu PC.
 - 💻 **Programas Instalados:** Tudo o que consta no Registro do Windows.
 - 📂 **O que ficou de fora:** Pastas que o app não reconhece. As suas pastas pessoais já vêm marcadas; configurações, nuvem e itens da raiz do disco vêm desmarcados. Bancos de dados, o Linux do WSL e outras partições do mesmo disco aparecem no topo, com o que fazer em cada caso: o app **não** os copia.
+- 🔀 **Projetos Git:** O que ainda não foi enviado ao servidor. A comparação usa o último contato de cada projeto com ele, e o app não faz commit nem push.
+- 🤖 **Agentes de IA:** O que será salvo de cada um, com um pedido pronto para o agente passar a memória a limpo antes de você formatar.
 
 Revise e **desmarque** o que não quiser levar (pastas grandes como o Android SDK já vêm desmarcadas). Os programas aparecem em duas listas: os que o winget reinstala sozinho e os que você precisa baixar à mão.
 
 No final da página:
-1. Escolha uma senha para proteger as senhas de Wi-Fi e a chave do Windows (opcional).
+1. Escolha uma senha para proteger as senhas de Wi-Fi, a chave do Windows e os servidores MCP (opcional, mas sem ela esses dados não são salvos).
 2. Escolha **onde gravar** o backup (pen drive, HD externo ou a pasta do projeto). O app confere se há espaço.
 3. Confira os perfis de **favoritos** e a lista **"Antes de formatar, confira"** (senhas do navegador **não** entram no backup).
 4. Clique em **"Gerar Scripts de Backup e Restauração"**.
 
 A pasta escolhida (`RescueFormat_Backup` no pen drive, ou `Arquivos_de_Backup_Gerados` no projeto) recebe:
 - `Format_Master_Plan.json` (a memória do sistema)
-- `Segredos.enc` (senhas de Wi-Fi e chave do Windows, criptografadas)
+- `Segredos.enc` (senhas de Wi-Fi, chave do Windows e servidores MCP, criptografados)
 - `programas.json` (lista do winget)
 - `Favoritos\` (um arquivo HTML por perfil do Chrome e do Edge)
+- `Memoria_dos_Agentes\` (a memória dos agentes de IA em texto simples, um arquivo por projeto; também abre no Obsidian)
 - `Guia_de_Sobrevivencia.html` → guia visual offline (abre com duplo-clique no navegador, sem Python nem Node, com checklist e abertura local do cofre `Segredos.enc`)
 - `Realizar_Backup.bat` → copia as pastas marcadas para `Pastas\` e exporta os drivers (pede permissão de administrador)
 - `Restaurar_Tudo.bat` → usado no PC formatado
 - `Instalar_Tudo.bat` → só reinstala os programas
 
 Depois de gerar, **dê duplo-clique em `Realizar_Backup.bat`** dentro dessa pasta. Quando terminar, clique em **Verificar se o backup terminou**: o app só diz que está pronto para formatar se tudo foi copiado sem erro e o backup está em outro disco físico. Outra partição do mesmo disco (um `E:` ao lado do `C:`, por exemplo) não basta, porque a instalação do Windows pode apagar todas. Se você marcar mais alguma coisa depois, o selo cai até gerar o pacote e rodar o backup de novo.
+
+O selo também não aparece enquanto houver um projeto Git com trabalho pendente **fora** do backup. Faça o push ou inclua a pasta, e verifique outra vez.
 
 Pen drive em FAT32 não aceita arquivos de 4 GB ou mais. O app avisa quando algum item marcado tem um arquivo assim: use uma unidade em exFAT ou NTFS.
 
@@ -92,7 +99,7 @@ Você formatou o PC e ele está limpinho!
 Abra a pasta do backup e dê **duplo-clique em `Restaurar_Tudo.bat`**. Não precisa de Python nem de Node. Ele:
 1. Reinstala os drivers exportados (inclusive o de Wi-Fi);
 2. Pede a senha do backup e reconecta suas redes Wi-Fi (e mostra a chave do Windows);
-3. Devolve cada pasta para o lugar certo no Windows novo, mesmo que seu nome de usuário mude;
+3. Devolve cada pasta para o lugar certo no Windows novo, mesmo que seu nome de usuário mude, e os servidores MCP do Antigravity (os do Claude Code você copia pelo guia);
 4. Reinstala os programas pelo winget.
 
 Pastas da raiz do disco (ex.: `C:\MeuPrograma`) e de serviços de nuvem não voltam sozinhas: o script mostra de onde copiar. Os favoritos são importados pelo próprio navegador.
@@ -108,7 +115,7 @@ Se quiser o guia visual, abra este projeto, inicie o `Iniciar_RescueFormat.bat` 
 ## 🔒 Segurança e privacidade
 
 - A API só responde a `localhost`, à própria interface e a quem tiver o token de acesso gerado na primeira execução (`.rescueformat_token`).
-- As senhas do navegador nunca são lidas. As pastas `.ssh` e `.claude` podem conter credenciais e são copiadas sem criptografia: guarde o backup em local seguro.
+- As senhas do navegador nunca são lidas. O login dos agentes de IA também não é copiado. As chaves da pasta `.ssh`, os arquivos `.env` dos projetos e as conversas dos agentes vão **sem criptografia**: guarde o backup em local seguro.
 - Nada do que é gerado (plano, scripts, cofre, cópias das pastas) entra no Git: tudo vai para `Arquivos_de_Backup_Gerados/` ou para o destino escolhido, e esses caminhos estão no `.gitignore`.
 
 ## 🧪 Testes

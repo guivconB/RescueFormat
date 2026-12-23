@@ -140,7 +140,7 @@ Caixa "Antes de formatar, confira" no painel de exportação e no guia offline:
 3. **(Pendente)** **Teste de ponta a ponta em máquina virtual:** gerar o backup, restaurar num Windows limpo e conferir. É a prova que falta ao projeto.
 4. **(Pendente)** Importar os HTML de `Favoritos` num Chrome e num Edge de verdade.
 5. **(Pendente)** Baixar o `.exe` da release e testar numa máquina sem Python nem Node.
-6. **(Pendente)** Criar a tag `v1.1.0`, depois do merge na `main`.
+6. ✅ Tag `v1.1.0` criada e versão publicada em 22/12/2026.
 
 ---
 
@@ -168,6 +168,4 @@ As três primeiras seguiram a recomendação. A D4 continua em aberto.
 ---
 
 ## 6. Fora da v1.1
-- **v1.2:** backup executado dentro do app com progresso, verificação por amostragem, testes do frontend e aviso de repositórios Git com commits sem push.
-- **v1.3:** backup incremental, perfis prontos (Dev, Gamer, Estudante) e histórico de limpeza.
-- **v2.0:** redesign em etapas, com o estado real do PC na tela inicial.
+O plano das próximas versões está em `GUIA_PROXIMAS_VERSOES.md`.
