@@ -47,9 +47,10 @@ function Wait-AppsClosed {
 }
 
 # Copia uma pasta e devolve o código do robocopy (8 ou mais = falha).
-# /E subpastas, /R:1 /W:1 não trava em arquivo bloqueado, /XJ ignora junções (evita loops)
+# /E subpastas, /R:1 /W:1 não trava em arquivo bloqueado, /XJ ignora junções (evita loops),
+# /FFT aceita 2 s de diferença: FAT32 e exFAT arredondam a data, e sem isso tudo seria copiado de novo
 function Copy-Folder([string]$From, [string]$To, [string[]]$Skip) {
-    $rcArgs = @($From, $To, '/E', '/COPY:DAT', '/R:1', '/W:1', '/XJ', '/NP', '/NFL', '/NDL', "/LOG+:$log", '/XD') + $excludeDirs
+    $rcArgs = @($From, $To, '/E', '/COPY:DAT', '/R:1', '/W:1', '/XJ', '/FFT', '/NP', '/NFL', '/NDL', "/LOG+:$log", '/XD') + $excludeDirs
     if ($Skip.Count -gt 0) { $rcArgs += $Skip + @('/XF') + $Skip }
     & robocopy @rcArgs | Out-Null
     return $LASTEXITCODE
