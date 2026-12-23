@@ -63,6 +63,8 @@ export const pauseBackup = () => request('/backup/pause', {});
 export const resumeBackup = () => request('/backup/resume', {});
 export const stopBackup = () => request('/backup/stop', {});
 export const knownBackups = () => request('/backup/known');
+export const setAutoBackup = (destination, enabled) => request('/backup/auto', { destination, enabled });
+export const dismissAutoBackup = (destination) => request('/backup/auto/dismiss', { destination });
 export const openBackupFolder = (destination = null) => request('/backup/open', { destination });
 export const checkRepos = () => request('/repos/check', {});
 export const openRepo = (repoId) => request('/repos/open', { repo_id: repoId });
@@ -73,5 +75,6 @@ export const scanCleanup = (onProgress) => (onProgress
   : request('/cleanup/scan', {}));
 export const previewCleanup = (itemIds) => request('/cleanup/preview', { item_ids: itemIds });
 export const runCleanup = (previewId) => request('/cleanup/run', { preview_id: previewId });
+export const cleanupHistory = () => request('/cleanup/history');
 export const runAdminCleanup = (tasks) => request('/cleanup/admin', { tasks });
 export const openCleanupItem = (itemId) => request('/cleanup/open', { item_id: itemId });

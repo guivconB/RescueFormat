@@ -1,3 +1,4 @@
+import functools
 import json
 import os
 import shutil
@@ -91,6 +92,17 @@ class _ScanJob:
 _scan_job = _ScanJob()
 _cleanup_job = _ScanJob()
 _backup_job = backup_job.BackupJob()
+_offers = backup_job.AutoOffers()
+_package_lock = threading.Lock()
+
+
+def _one_at_a_time(route):
+    """Gerar um pacote e começar uma cópia mexem no mesmo plano: um espera o outro terminar."""
+    @functools.wraps(route)
+    def run(*args, **kwargs):
+        with _package_lock:
+            return route(*args, **kwargs)
+    return run
 
 
 def _registry() -> backup_job.Registry:
@@ -137,6 +149,15 @@ class UnlockRequest(BaseModel):
 
 class RepoOpenRequest(BaseModel):
     repo_id: str = Field(..., min_length=1, max_length=64)
+
+
+class BackupAutoRequest(BaseModel):
+    destination: str = Field(..., max_length=16)
+    enabled: bool
+
+
+class BackupDestinationRequest(BaseModel):
+    destination: str = Field(..., max_length=16)
 
 
 class BackupStartRequest(BaseModel):
@@ -354,6 +375,7 @@ def _already_copied(export_dir: str, gems: list[dict]) -> int:
 
 
 @app.post("/api/export")
+@_one_at_a_time
 def export_plan(req: ExportRequest):
     """Grava o plano, o cofre de senhas, a lista do winget e os scripts de backup e restauração."""
     if _last_scan is None:
@@ -533,6 +555,7 @@ _LOCATION_DETAILS = {
 
 
 @app.post("/api/backup/start")
+@_one_at_a_time
 def start_backup(req: BackupStartRequest):
     """Copia para o destino o último pacote gerado para ele. Continua de onde parou, se for o caso."""
     if _backup_job.active:
@@ -546,6 +569,7 @@ def start_backup(req: BackupStartRequest):
         if apps:
             return {"status": "apps_open", "apps": apps}
     started = _backup_job.start(destination, package, _registry(), _destinations, req.drivers)
+    _offers.answer(destination)
     return {"status": "started" if started else "running"}
 
 
@@ -555,7 +579,11 @@ def get_known_backups():
     registry = _registry()
     if registry.empty:
         return {"status": "success", "backups": []}
-    found = [(d, registry.find(d)) for d in _destinations()]
+    destinations = _destinations()
+    found = [(d, package) for d in destinations if (package := registry.find(d))]
+    # Durante uma cópia o HD pode sair e voltar: isso não conta como uma conexão nova
+    offers = set() if _backup_job.active else _offers.pending(destinations, {d["id"]: p for d, p in found})
+    apps = backup_job.open_apps() if offers else []
     return {"status": "success", "backups": [{
         "destination": d["id"],
         "label": d["label"],
@@ -563,7 +591,33 @@ def get_known_backups():
         "last_finished": package.get("last_finished"),
         # Terminado antes de o pacote atual ser gerado não vale: a seleção pode ter mudado
         "finished": (package.get("last_finished") or "") >= package["created_at"],
-    } for d, package in found if package]}
+        "items": len(package["gems"]),
+        # Sem número de série não dá para reconhecer o disco quando ele voltar
+        "can_auto": bool(d.get("volume")),
+        "auto": bool(package.get("auto")),
+        "offer": d["id"] in offers,
+        "apps": apps if d["id"] in offers else [],
+    } for d, package in found]}
+
+
+@app.post("/api/backup/auto")
+def set_auto_backup(req: BackupAutoRequest):
+    """Liga ou desliga o backup automático deste disco."""
+    destination = _destination(req.destination)
+    if not destination.get("volume"):
+        raise HTTPException(400, "O backup automático só funciona em um pen drive ou HD.")
+    if _registry().find(destination) is None:
+        raise HTTPException(409, "Faça o primeiro backup neste disco antes de ligar o automático.")
+    _registry().update(destination, auto=req.enabled)
+    _offers.answer(destination)  # acabou de escolher: a primeira oferta fica para a próxima conexão
+    return {"status": "success"}
+
+
+@app.post("/api/backup/auto/dismiss")
+def dismiss_auto_backup(req: BackupDestinationRequest):
+    """'Agora não': só volta a perguntar quando o disco for conectado de novo."""
+    _offers.answer(_destination(req.destination))
+    return {"status": "success"}
 
 
 @app.get("/api/backup/status")
@@ -751,6 +805,12 @@ def run_cleanup(req: CleanupRunRequest):
         raise HTTPException(400, str(e))
     _last_cleanup = None  # os tamanhos mudaram: a próxima limpeza exige nova análise
     return {"status": "success", "data": report}
+
+
+@app.get("/api/cleanup/history")
+def get_cleanup_history():
+    """Limpezas já feitas, da mais nova para a mais antiga."""
+    return {"status": "success", **cleanup_actions.history(DEFAULT_EXPORT_DIR)}
 
 
 @app.post("/api/cleanup/admin")

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import './App.css';
 import './cleanup.css';
+import { AutoBackupNotice } from './components/AutoBackup';
 import { BackupStrip } from './components/BackupProgress';
 import { CleanupView } from './components/CleanupView';
 import { FormatView } from './components/FormatView';
@@ -56,6 +57,26 @@ function App() {
     wasCopying.current = isCopying;
   }, [isCopying, job, notify]);
 
+  const offer = !isCopying && !backup.blocked && backup.known.find((b) => b.offer);
+
+  // Vale para o clique e para o fim da contagem. Com programas abertos copia assim mesmo: o aviso já disse quais.
+  const startOffer = async () => {
+    try {
+      await backup.start({ destination: offer.destination, ignoreOpenApps: true });
+    } catch (err) {
+      notify('O backup automático não começou: ' + err.message, 'error');
+      dismissOffer();
+    }
+  };
+
+  const dismissOffer = async () => {
+    try {
+      await backup.dismissOffer(offer.destination);
+    } catch {
+      // O disco já saiu: não há mais o que recusar
+    }
+  };
+
   const retryStart = (options) => async () => {
     try {
       await backup.start(options, true);
@@ -108,6 +129,9 @@ function App() {
         hasCleanupData={Boolean(cleanupState.data)}
       >
         {isCopying && mode !== 'format' && <BackupStrip job={job} onOpen={showBackup} />}
+        {offer && (
+          <AutoBackupNotice key={offer.destination} offer={offer} onStart={startOffer} onDismiss={dismissOffer} />
+        )}
       </TopBar>
 
       {backup.blocked && (

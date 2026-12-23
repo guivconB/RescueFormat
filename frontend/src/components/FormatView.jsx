@@ -320,7 +320,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, backup,
           {job && job.status !== 'idle' && (
             <BackupProgress job={job} onChange={backup.accept} onContinue={continueBackup} />
           )}
-          {!isCopying && backup.known.length > 0 && <KnownBackups backups={backup.known} onStart={backup.start} />}
+          {!isCopying && backup.known.length > 0 && <KnownBackups backups={backup.known} onStart={backup.start} onSetAuto={backup.setAuto} />}
         </main>
       )}
 

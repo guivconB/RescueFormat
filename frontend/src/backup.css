@@ -241,6 +241,61 @@
   text-underline-offset: 3px;
 }
 
+/* === Aviso do backup automático === */
+.auto-notice {
+  --bar: var(--accent-blue);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 24px;
+  max-width: 760px;
+  margin: 8px auto 0;
+  padding: 16px 24px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-solid);
+  border: 1px solid var(--accent-blue);
+  box-shadow: var(--shadow-floating);
+}
+
+.auto-notice-text strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display);
+}
+
+.auto-notice-text svg {
+  color: var(--accent-blue);
+  flex-shrink: 0;
+}
+
+.auto-notice-text p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.auto-notice-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.auto-notice-left {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.auto-notice .volume-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  margin-top: 8px;
+}
+
+.auto-notice .volume-bar span {
+  transition: width 1s linear;
+}
+
 /* === Escolhas do backup === */
 .backup-option {
   display: flex;
@@ -337,6 +392,10 @@
   overflow-wrap: anywhere;
 }
 
+.known-backups li > .auto-option {
+  flex: 1 0 100%;
+}
+
 .known-backups li span {
   color: var(--text-secondary);
   font-size: 0.92rem;
@@ -351,6 +410,16 @@
 }
 
 @media (max-width: 640px) {
+  .auto-notice {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+
+  .auto-notice-actions button {
+    flex: 1;
+    padding: 8px 16px;
+  }
+
   .backup-card {
     padding: 16px;
   }

@@ -104,6 +104,27 @@ class Registry:
                 self._write(packages)
 
 
+class AutoOffers:
+    """Backup automático: qual disco acabou de ser conectado e ainda não teve resposta.
+
+    Só oferece. Quem começa é a tela, depois do aviso; com o app fechado, nada acontece.
+    """
+
+    def __init__(self):
+        self._answered: set[str] = set()
+
+    def answer(self, destination: dict) -> None:
+        """A pessoa começou, recusou ou acabou de configurar: não perguntar até reconectar."""
+        if destination.get("volume"):
+            self._answered.add(destination["volume"])
+
+    def pending(self, connected: list[dict], packages: dict[str, dict]) -> set[str]:
+        """IDs dos destinos a oferecer. `packages` traz o pacote de cada destino pelo ID."""
+        self._answered &= {d["volume"] for d in connected if d.get("volume")}
+        return {d["id"] for d in connected if d["id"] in packages and packages[d["id"]].get("auto")
+                and d.get("volume") and d["volume"] not in self._answered}
+
+
 def _with_credentials(gem: dict) -> dict:
     """Um pacote gerado por uma versão antiga pode não conhecer o login de um agente mais novo."""
     if gem["kind"] != "dir":

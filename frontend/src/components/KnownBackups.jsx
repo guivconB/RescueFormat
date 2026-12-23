@@ -1,10 +1,11 @@
 import { HardDrive, RefreshCw } from 'lucide-react';
 import '../backup.css';
 import { formatMoment } from '../lib/backup';
+import { AutoBackupToggle } from './AutoBackup';
 import { useToast } from './Toast';
 
 // Backups já feitos por este PC em discos conectados agora. Atualiza a cópia sem mapear o sistema de novo.
-export function KnownBackups({ backups, onStart }) {
+export function KnownBackups({ backups, onStart, onSetAuto }) {
   const notify = useToast();
 
   const update = (backup) => async () => {
@@ -33,6 +34,7 @@ export function KnownBackups({ backups, onStart }) {
             <button type="button" className="btn-secondary" onClick={update(b)}>
               <RefreshCw size={18} aria-hidden="true" /> {b.finished ? 'Atualizar backup' : 'Continuar backup'}
             </button>
+            {b.can_auto && <AutoBackupToggle backup={b} onSetAuto={onSetAuto} />}
           </li>
         ))}
       </ul>

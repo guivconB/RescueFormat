@@ -281,3 +281,33 @@ def test_walk_files_installers_only_in_real_downloads(tmp_path):
     assert [os.path.basename(j["path"]) for j in junk] == ["setup.exe"]
     junk = scanner.walk_files(str(tmp_path), 5)["junk"]  # sem a pasta real: compara o nome, sem diferenciar maiúsculas
     assert [os.path.basename(j["path"]) for j in junk] == ["setup.exe"]
+
+
+def test_history_sums_every_cleanup_and_ignores_broken_files(tmp_path, client):
+    folder = tmp_path / "export"
+    assert client.get("/api/cleanup/history", headers=TOKEN).json() == {
+        "status": "success", "count": 0, "freed": 0, "runs": []}
+
+    def report(day, freed, **item):
+        items = [{"id": "node_modules:1", "status": "ok", "freed": freed, "removed": 1, **item}]
+        _write_json(folder / f"Relatorio_Limpeza_2026-01-{day:02}_10-00-00.json",
+                    {"started_at": f"2026-01-{day:02}T10:00:00", "freed": freed, "items": items, "free_before": {}})
+
+    report(1, 100)  # relatório antigo, sem os nomes
+    report(3, 300, details={"project": "exemplo", "path": r"C:\Users\alguem\exemplo"})
+    report(2, 200)
+    (folder / "Relatorio_Limpeza_quebrado.json").write_text("{", encoding="utf-8")
+    _write_json(folder / "Relatorio_Limpeza_estranho.json", {"started_at": "ontem", "freed": 1, "items": []})
+    _write_json(folder / "Relatorio_Limpeza_lista.json", [])
+    found = client.get("/api/cleanup/history", headers=TOKEN).json()
+    assert found["count"] == 3 and found["freed"] == 600
+    assert [r["freed"] for r in found["runs"]] == [300, 200, 100]
+    assert found["runs"][0]["items"][0]["details"] == {"project": "exemplo"}  # caminhos não vão para a tela
+    assert found["runs"][2]["items"][0]["details"] == {}
+    short = actions.history(str(folder), limit=1)
+    assert short["count"] == 3 and short["freed"] == 600 and len(short["runs"]) == 1
+
+
+def _write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")

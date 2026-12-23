@@ -4,6 +4,7 @@ import { isActive } from '../lib/backup';
 import { formatSize, friendlyName, MIN_PASSWORD_LENGTH } from '../lib/format';
 import { shortList } from '../lib/selection';
 import { exportPlan, openBackupFolder } from '../services/api';
+import { AutoBackupToggle } from './AutoBackup';
 import { BackupProgress } from './BackupProgress';
 import { BeforeFormatChecklist } from './BeforeFormatChecklist';
 import { BookmarksPanel } from './BookmarksPanel';
@@ -73,6 +74,7 @@ export function ExportPanel({
   const [driversChoice, setDriversChoice] = useState(null); // null = a sugestão do app
   const { job } = backup;
   const isCopying = isActive(job);
+  const known = backup.known.find((b) => b.destination === destination && b.can_auto);
   const showsJob = isCopying || (job && job.status !== 'idle' && job.destination === destination);
 
   const passwordError = password && password.length < MIN_PASSWORD_LENGTH
@@ -329,6 +331,8 @@ export function ExportPanel({
                 : 'Ajudam se a internet ou o vídeo não funcionarem depois de formatar. O Windows pede permissão de administrador só para isso.'}
             </span>
           </label>
+
+          {known && <AutoBackupToggle backup={known} onSetAuto={backup.setAuto} />}
 
           <button type="submit" className="btn-success" disabled={isBlocked} aria-busy={isExporting || isStarting}>
             <HardDriveDownload size={22} aria-hidden="true" />

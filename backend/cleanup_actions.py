@@ -186,7 +186,7 @@ def make_preview(scan: dict, item_ids: list[str], processes: set[str] | None = N
         item = by_id[item_id]
         reason = _blocked_reason(item, processes)
         entry = {"id": item_id, "risk": item["risk"], "action": item["action"], "size": item["size"],
-                 "files": item.get("files"), "paths": item["paths"]}
+                 "files": item.get("files"), "paths": item["paths"], "details": _title_details(item)}
         if reason:
             blocked.append({**entry, "reason": reason})
         else:
@@ -252,6 +252,42 @@ def _execute(item: dict, roots: list[str]) -> dict:
     raise CleanupError("Ação não permitida.")
 
 
+REPORT_PREFIX = "Relatorio_Limpeza_"
+# O que a tela usa para dar nome ao item no histórico; caminhos não entram
+_TITLE_DETAILS = ("api", "tag", "project", "name")
+
+
+def _title_details(item: dict) -> dict:
+    details = item.get("details") or {}
+    return {k: details[k] for k in _TITLE_DETAILS if k in details}
+
+
+def _read_report(path: str) -> dict | None:
+    """Resumo de um relatório, ou None se o arquivo não for um relatório legível."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            report = json.load(f)
+        return {
+            "started_at": datetime.fromisoformat(report["started_at"]).isoformat(timespec="seconds"),
+            "freed": int(report["freed"]),
+            "items": [{"id": str(i["id"]), "status": str(i["status"]), "freed": int(i["freed"]),
+                       "details": _title_details(i)} for i in report["items"]],
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def history(report_dir: str, limit: int = 50) -> dict:
+    """Limpezas já feitas, da mais nova para a mais antiga. `runs` traz só as últimas; a soma conta todas."""
+    try:
+        names = [n for n in os.listdir(report_dir) if n.startswith(REPORT_PREFIX) and n.endswith(".json")]
+    except OSError:
+        names = []
+    runs = [r for n in names if (r := _read_report(os.path.join(report_dir, n)))]
+    runs.sort(key=lambda r: r["started_at"], reverse=True)
+    return {"count": len(runs), "freed": sum(r["freed"] for r in runs), "runs": runs[:limit]}
+
+
 def run_preview(preview_id: str, report_dir: str | None = None) -> dict:
     """Executa exatamente o que a simulação aprovada listou, uma única vez."""
     _expire_previews()
@@ -269,10 +305,10 @@ def run_preview(preview_id: str, report_dir: str | None = None) -> dict:
         try:
             outcome = _execute(item, roots)
             status = "ok" if not outcome["skipped"] else "partial"
-            results.append({"id": item["id"], "status": status, **outcome})
+            results.append({"id": item["id"], "status": status, "details": item["details"], **outcome})
         except (OSError, CleanupError, subprocess.SubprocessError) as e:
-            results.append({"id": item["id"], "status": "error", "freed": 0, "removed": 0, "skipped": 0,
-                            "error": str(e)})
+            results.append({"id": item["id"], "status": "error", "details": item["details"],
+                            "freed": 0, "removed": 0, "skipped": 0, "error": str(e)})
 
     report = {
         "started_at": started.isoformat(timespec="seconds"),
@@ -287,7 +323,7 @@ def run_preview(preview_id: str, report_dir: str | None = None) -> dict:
     if report_dir:
         try:
             os.makedirs(report_dir, exist_ok=True)
-            name = f"Relatorio_Limpeza_{started.strftime('%Y-%m-%d_%H-%M-%S')}.json"
+            name = f"{REPORT_PREFIX}{started.strftime('%Y-%m-%d_%H-%M-%S')}.json"
             path = os.path.join(report_dir, name)
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(report, f, indent=2, ensure_ascii=False)

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isActive } from '../lib/backup';
-import { backupStatus, knownBackups, startBackup } from '../services/api';
+import { backupStatus, dismissAutoBackup, knownBackups, setAutoBackup, startBackup } from '../services/api';
 
 const BUSY_MS = 1000;
 const IDLE_MS = 5000;
@@ -21,8 +21,11 @@ export function useBackupJob() {
 
   const refresh = useCallback(async () => {
     try {
-      accept(await backupStatus());
-      if (!active.current) setKnown((await knownBackups()).backups);
+      const next = await backupStatus();
+      const list = isActive(next) ? null : (await knownBackups()).backups;
+      // Juntos: um aviso de backup automático já respondido não pode piscar na tela quando a cópia acaba
+      accept(next);
+      setKnown((prev) => list || prev.map((b) => ({ ...b, offer: false })));
     } catch {
       // Sem resposta: só importa se havia um backup em andamento
       setJob((prev) => (isActive(prev) ? { ...prev, offline: true } : prev));
@@ -56,5 +59,16 @@ export function useBackupJob() {
 
   const cancelStart = useCallback(() => setBlocked(null), []);
 
-  return { job, known, blocked, accept, start, cancelStart };
+  const setAuto = useCallback(async (destination, enabled) => {
+    await setAutoBackup(destination, enabled);
+    await refresh();
+  }, [refresh]);
+
+  // "Agora não": some na hora, e o servidor só volta a oferecer quando o disco for reconectado
+  const dismissOffer = useCallback(async (destination) => {
+    setKnown((prev) => prev.map((b) => (b.destination === destination ? { ...b, offer: false } : b)));
+    await dismissAutoBackup(destination);
+  }, []);
+
+  return { job, known, blocked, accept, start, cancelStart, setAuto, dismissOffer };
 }

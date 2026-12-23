@@ -65,6 +65,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "_scan_job", main._ScanJob())
     monkeypatch.setattr(main, "_cleanup_job", main._ScanJob())
     monkeypatch.setattr(main, "_backup_job", backup_job.BackupJob())
+    monkeypatch.setattr(main, "_offers", backup_job.AutoOffers())
     monkeypatch.setattr(backup_job, "running_processes", set)
     return TestClient(main.app, base_url="http://127.0.0.1")
 

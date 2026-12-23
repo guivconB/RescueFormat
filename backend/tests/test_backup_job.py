@@ -1,6 +1,7 @@
 """Backup em segundo plano pela API: andamento, pausa, HD que some e volta, e o selo no fim."""
 import json
 import os
+import threading
 import time
 
 import pytest
@@ -326,3 +327,89 @@ def test_known_backups_continue_without_scanning(ready, drive, monkeypatch):
     # Um pacote gerado por outro PC no mesmo HD não aparece
     (drive.folder / "RescueFormat_Backup" / backup_job.PLAN_NAME).write_text('{"backup_id": "outro"}')
     assert known() == []
+
+
+# --- Backup automático ----------------------------------------------------------------
+
+def _known(client):
+    return client.get("/api/backup/known", headers=TOKEN).json()["backups"]
+
+
+def _offered(client):
+    return [b["destination"] for b in _known(client) if b["offer"]]
+
+
+def test_auto_backup_only_offers_when_the_drive_is_connected(ready, drive, monkeypatch):
+    monkeypatch.setattr(backup_job, "running_processes", lambda: {"chrome.exe"})
+    assert _offered(ready) == [] and _known(ready)[0]["auto"] is False
+    assert _post(ready, "auto", destination="E:\\", enabled=True).status_code == 200
+    assert _known(ready)[0]["auto"] is True and _offered(ready) == []  # já estava conectado
+
+    drive.unplug()
+    assert _known(ready) == []
+    drive.plug("F")
+    assert _offered(ready) == ["F:\\"] and _known(ready)[0]["apps"] == ["Google Chrome"]
+    assert ready.get("/api/backup/status", headers=TOKEN).json()["status"] == "idle"  # oferecer não copia nada
+
+    assert _post(ready, "auto/dismiss", destination="F:\\").status_code == 200
+    assert _offered(ready) == []  # "Agora não" vale até reconectar
+    drive.unplug()
+    _known(ready)
+    drive.plug()
+    assert _offered(ready) == ["E:\\"]
+
+    _export(ready)  # um pacote novo mantém a escolha
+    assert _known(ready)[0]["auto"] is True
+    _post(ready, "auto", destination="E:\\", enabled=False)
+    drive.unplug()
+    _known(ready)
+    drive.plug()
+    assert _offered(ready) == []
+
+
+def test_auto_backup_does_not_repeat_after_the_copy(ready, drive, slow):
+    _post(ready, "auto", destination="E:\\", enabled=True)
+    drive.unplug()
+    _known(ready)
+    drive.plug()
+    assert _offered(ready) == ["E:\\"]
+    _unplug_after(slow, drive, copied=3)
+    _start(ready)
+    _wait(ready, "disconnected")
+    assert _known(ready) == []
+    drive.plug()  # voltar no meio da cópia não é uma conexão nova
+    _wait(ready, "done")
+    assert _offered(ready) == []
+
+
+def test_auto_backup_needs_a_drive_with_a_package(ready, drive, client):
+    assert _post(ready, "auto", destination="project", enabled=True).status_code == 400
+    drive.volume = "OUTRO"  # outro HD com a mesma letra
+    assert _post(ready, "auto", destination="E:\\", enabled=True).status_code == 409
+    assert client.post("/api/backup/auto", json={"destination": "E:\\", "enabled": True}).status_code == 401
+
+
+def test_copy_waits_for_the_package_being_written(ready, drive, monkeypatch):
+    """A contagem do automático pode acabar enquanto a pessoa gera outro pacote."""
+    writing, release = threading.Event(), threading.Event()
+
+    def slow_scripts(folder, real=main._copy_scripts):
+        writing.set()
+        release.wait(10)
+        real(folder)
+
+    monkeypatch.setattr(main, "_copy_scripts", slow_scripts)
+    export = threading.Thread(target=_export, args=(ready,))
+    export.start()
+    assert writing.wait(10)
+    start = threading.Thread(target=_start, args=(ready,))
+    start.start()
+    time.sleep(.1)
+    assert not main._backup_job.active
+    release.set()
+    export.join(10)
+    start.join(10)
+    _wait(ready, "done")
+    plan = json.loads((drive.folder / "RescueFormat_Backup" / backup_job.PLAN_NAME).read_text(encoding="utf-8"))
+    result = json.loads((drive.folder / "RescueFormat_Backup" / "Resultado_Backup.json").read_text(encoding="utf-8"))
+    assert result["backup_id"] == plan["backup_id"] and _verify(ready)["ready"] is True
