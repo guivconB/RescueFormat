@@ -2,6 +2,7 @@
 import json
 import os
 import stat
+import threading
 import time
 from collections import namedtuple
 from datetime import datetime, timedelta
@@ -313,6 +314,28 @@ def test_stop_does_not_wait_for_the_drivers(ready, monkeypatch):  # noqa: F811
     assert _verify(ready)["ready"] is False
 
 
+def test_continuing_waits_for_the_same_driver_export(ready, drive, monkeypatch):  # noqa: F811
+    """Parar a cópia não fecha o DISM: abrir outro ao mesmo tempo estragaria a pasta."""
+    release, calls = threading.Event(), []
+
+    def run(program, parameters, on_accepted):
+        calls.append(parameters)
+        on_accepted()
+        release.wait(10)
+        return 5
+
+    monkeypatch.setattr(driver_export, "_run_elevated", run)
+    _start(ready, drivers=True)
+    _post(ready, "stop")
+    _wait(ready, "stopped")
+    _start(ready, drivers=True)
+    release.set()
+    assert _wait(ready, "done")["drivers"] == "failed" and len(calls) == 1
+    assert _result(drive.folder / "RescueFormat_Backup")["drivers"] == "failed"
+    _start(ready)  # acabou o backup: uma cópia nova não herda os drivers da anterior
+    assert _wait(ready, "done")["drivers"] is None
+
+
 def test_drives_tell_what_the_destination_already_has(ready, drive):  # noqa: F811
     def current():
         found = ready.get("/api/drives", headers={"X-RescueFormat-Token": "test-token"}).json()["drives"]
@@ -320,8 +343,14 @@ def test_drives_tell_what_the_destination_already_has(ready, drive):  # noqa: F8
 
     assert current()["has_vault"] is False and current()["has_drivers"] is False
     _write(drive.folder / "RescueFormat_Backup" / "Segredos.enc")
-    (drive.folder / "RescueFormat_Backup" / "Drivers").mkdir()
-    assert current()["has_vault"] is True and current()["has_drivers"] is True
+    folder = drive.folder / "RescueFormat_Backup" / "Drivers"
+    folder.mkdir()
+    assert current()["has_vault"] is True and current()["has_drivers"] is False  # vazia: a permissão foi recusada
+    _write(folder / "rede.inf")
+    assert current()["has_drivers"] is True and current()["has_backup"] is False
+    _start(ready)
+    _wait(ready, "done")
+    assert current()["has_backup"] is True
 
 
 def test_every_app_the_bat_waits_for_is_known():

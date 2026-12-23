@@ -7,7 +7,7 @@ const NAV_ITEMS = [
   { id: 'recovery', label: 'Restaurar', Icon: RotateCcw, accent: 'var(--accent-amber)' },
 ];
 
-export function TopBar({ mode, onSelect, hasScanData, hasCleanupData }) {
+export function TopBar({ mode, onSelect, hasScanData, hasCleanupData, children }) {
   return (
     <header className="topbar-wrap">
       <nav className="topbar" aria-label="Navegação principal">
@@ -41,6 +41,7 @@ export function TopBar({ mode, onSelect, hasScanData, hasCleanupData }) {
           })}
         </div>
       </nav>
+      {children}
     </header>
   );
 }

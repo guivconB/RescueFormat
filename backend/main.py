@@ -219,11 +219,20 @@ def _destinations() -> list[dict]:
     return [project] + [{**d, "system_disk": False} for d in list_drives()]
 
 
+def _has_content(folder: str) -> bool:
+    try:
+        with os.scandir(folder) as entries:
+            return any(entries)
+    except OSError:
+        return False
+
+
 @app.get("/api/drives")
 def get_drives():
     """Onde o backup pode ser gravado, com o espaço livre de cada lugar."""
     drives = [{**d, "has_vault": os.path.isfile(os.path.join(d["path"], SECRETS_NAME)),
-               "has_drivers": os.path.isdir(os.path.join(d["path"], "Drivers"))} for d in _destinations()]
+               "has_drivers": _has_content(os.path.join(d["path"], "Drivers")),
+               "has_backup": _has_content(os.path.join(d["path"], "Pastas"))} for d in _destinations()]
     return {"status": "success", "drives": drives, "drivers_reserve": DRIVERS_RESERVE}
 
 
@@ -540,6 +549,23 @@ def start_backup(req: BackupStartRequest):
     return {"status": "started" if started else "running"}
 
 
+@app.get("/api/backup/known")
+def get_known_backups():
+    """Destinos conectados com um pacote gerado neste PC: dá para atualizar a cópia sem mapear de novo."""
+    registry = _registry()
+    if registry.empty:
+        return {"status": "success", "backups": []}
+    found = [(d, registry.find(d)) for d in _destinations()]
+    return {"status": "success", "backups": [{
+        "destination": d["id"],
+        "label": d["label"],
+        "created_at": package["created_at"],
+        "last_finished": package.get("last_finished"),
+        # Terminado antes de o pacote atual ser gerado não vale: a seleção pode ter mudado
+        "finished": (package.get("last_finished") or "") >= package["created_at"],
+    } for d, package in found if package]}
+
+
 @app.get("/api/backup/status")
 def get_backup_status():
     """Andamento do backup, item por item."""
@@ -659,10 +685,12 @@ def verify_backup(destination: str = Query("project", max_length=16)):
         {"id": "gems", "label": "Pastas copiadas", "ok": gems_ok,
          "detail": gems_detail},
         {"id": "drivers", "label": "Drivers exportados (DISM)", "ok": drivers_count > 0 and not drivers_failed,
-         "detail": "A exportação falhou; rode o backup de novo" if drivers_failed
+         "optional": True,
+         "detail": "A exportação falhou; faça o backup de novo com os drivers" if drivers_failed
          else f"{drivers_count} driver(s) (.inf)" if drivers_count > 0
          else "Não exportados (precisa da permissão de administrador)"},
-        {"id": "sample", "label": "Conteúdo conferido por amostragem", "ok": sample_ok, "detail": sample_detail},
+        {"id": "sample", "label": "Conteúdo conferido por amostragem", "ok": sample_ok, "detail": sample_detail,
+         "optional": not sample.get("different")},
         {"id": "location", "label": "Backup fora do disco do Windows", "ok": location == "outside",
          "detail": _LOCATION_DETAILS[location]},
     ]

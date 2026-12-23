@@ -62,7 +62,7 @@ class DriverExport:
 
     def __init__(self, folder: str):
         self.status = "asking"
-        self._folder = folder
+        self.folder = folder
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -72,8 +72,8 @@ class DriverExport:
 
     def _run(self) -> None:
         try:
-            os.makedirs(self._folder, exist_ok=True)
-            code = _run_elevated(_dism_path(), f'/online /export-driver "/destination:{self._folder}"', self._accepted)
+            os.makedirs(self.folder, exist_ok=True)
+            code = _run_elevated(_dism_path(), f'/online /export-driver "/destination:{self.folder}"', self._accepted)
         except OSError:
             self.status = "failed"
             return

@@ -72,6 +72,11 @@ class Registry:
             json.dump({"packages": packages}, f, ensure_ascii=False, indent=2)
         os.replace(temp, self._path)
 
+    @property
+    def empty(self) -> bool:
+        with self._lock:
+            return not self._read()
+
     def remember(self, destination: dict, plan: dict) -> None:
         """Guarda o pacote recém-exportado, mantendo o que já se sabia do destino."""
         with self._lock:
@@ -155,15 +160,29 @@ class BackupJob:
         with self._lock:
             if self.active:
                 return False
+            drivers = self._unfinished_drivers(destination, with_drivers)
             self._reset()
             self._status = "running"
             self._destination = destination
             self._names = {g["gem_id"]: g.get("name") for g in package["gems"]}
             self._started_at = datetime.now().isoformat(timespec="seconds")
-            if with_drivers:  # o Windows pede a permissão agora, enquanto a pessoa está na frente do PC
-                self._drivers = DriverExport(os.path.join(destination["path"], "Drivers"))
+            if with_drivers and not drivers:  # o Windows pede a permissão agora, com a pessoa na frente do PC
+                drivers = DriverExport(self._drivers_folder(destination))
+            self._drivers = drivers
         threading.Thread(target=self._run, args=(package, registry, destinations), daemon=True).start()
         return True
+
+    @staticmethod
+    def _drivers_folder(destination: dict) -> str:
+        return os.path.join(destination["path"], "Drivers")
+
+    def _unfinished_drivers(self, destination: dict, again: bool) -> DriverExport | None:
+        """Parar a cópia não fecha o DISM: ao continuar, espera a mesma exportação em vez de abrir outra."""
+        drivers = self._drivers
+        if self._status not in ("stopped", "error") or not drivers \
+                or drivers.folder != self._drivers_folder(destination):
+            return None
+        return drivers if not again or not drivers.finished else None
 
     def pause(self) -> None:
         self._control.pause()

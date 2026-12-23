@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { AlertTriangle, ArrowDown, Check, HardDrive, HelpCircle, IdCard, Shield, Stethoscope } from 'lucide-react';
+import { isActive, progressPct, runKey } from '../lib/backup';
 import { formatSize, friendlyName, isInside, licenseText } from '../lib/format';
 import { currentSelection, isCovered, missingFromPackage } from '../lib/selection';
 import { checkRepos, listDrives, scanSystem, verifyBackup } from '../services/api';
 import { AgentsPanel } from './AgentsPanel';
+import { BackupProgress } from './BackupProgress';
 import { ExportPanel } from './ExportPanel';
+import { KnownBackups } from './KnownBackups';
 import { ReposPanel } from './ReposPanel';
 import { ScanDashboard, ScanSkeleton } from './ScanDashboard';
 import { useToast } from './Toast';
@@ -29,7 +32,7 @@ function HealthIndicator({ health }) {
   );
 }
 
-function FormatStepper({ hasScan, hasExported, isStale, isVerified, copyComplete, hasRepoRisk }) {
+function FormatStepper({ hasScan, isCopying, isStale, isVerified, copyComplete, hasRepoRisk }) {
   const steps = [
     {
       num: 1,
@@ -39,23 +42,25 @@ function FormatStepper({ hasScan, hasExported, isStale, isVerified, copyComplete
     },
     {
       num: 2,
-      title: 'Gerar pacote no destino',
-      desc: isStale
-        ? 'A seleção mudou: gere o pacote de novo'
-        : 'Defina a senha do cofre e grave os scripts e o guia offline',
-      state: hasExported ? 'done' : hasScan ? 'active' : 'pending',
+      title: 'Fazer o backup',
+      desc: isCopying
+        ? 'Copiando. Você pode usar o PC enquanto isso'
+        : isStale
+          ? 'A seleção mudou: faça o backup de novo'
+          : 'Escolha o destino, defina a senha do cofre e copie',
+      state: copyComplete ? 'done' : hasScan || isCopying ? 'active' : 'pending',
     },
     {
       num: 3,
-      title: 'Executar Realizar_Backup.bat',
+      title: 'Conferir antes de formatar',
       desc: isVerified
         ? 'Backup verificado — pronto para formatar!'
         : hasRepoRisk
           ? 'Há projetos com trabalho que só existe neste PC'
           : copyComplete
             ? 'A cópia terminou, mas falta guardá-la fora do disco do Windows'
-            : 'Rode o script gerado e clique em verificar',
-      state: isVerified ? 'done' : hasExported ? 'active' : 'pending',
+            : 'O app verifica a cópia e diz se já dá para formatar',
+      state: isVerified ? 'done' : copyComplete ? 'active' : 'pending',
     },
   ];
 
@@ -77,13 +82,13 @@ function FormatStepper({ hasScan, hasExported, isStale, isVerified, copyComplete
 }
 
 // === MODO MAPEAMENTO (PRÉ-FORMATAÇÃO) ===
-export function FormatView({ scanData, onScanData, state, onStateChange, onRecovery, onCleanup }) {
+export function FormatView({ scanData, onScanData, state, onStateChange, backup, onRecovery, onCleanup }) {
   const notify = useToast();
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(null);
   const {
     exported,
-    verification,
+    verifiedRun,
     excludedGems,
     excludedPackages,
     excludedBookmarks,
@@ -93,12 +98,19 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
     destination,
   } = state;
 
+  const { job } = backup;
+  const isCopying = isActive(job);
+  // O resultado de uma verificação só vale para a cópia que ela conferiu: com outro backup em andamento,
+  // ou depois dele, o selo cai sozinho até verificar de novo.
+  const run = runKey(job, destination);
+  const verification = verifiedRun === run ? state.verification : null;
+
   const patch = (updater) => onStateChange((prev) => ({
     ...prev,
     ...(typeof updater === 'function' ? updater(prev) : updater),
   }));
 
-  const loadDrives = async () => {
+  const loadDrives = async (keepChoice = false) => {
     try {
       const payload = await listDrives();
       // Prefere pen drive; senão outro disco físico; depois outra partição; por último a pasta do projeto
@@ -109,7 +121,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
       patch({
         drives: payload.drives,
         driversReserve: payload.drivers_reserve || 0,
-        ...(preferred ? { destination: preferred.id } : {}),
+        ...(preferred && !keepChoice ? { destination: preferred.id } : {}),
       });
     } catch (err) {
       console.error(err);
@@ -120,7 +132,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
   const startScan = async () => {
     setIsScanning(true);
     setScanProgress({ done: 0, total: 9, pct: 0, step: 'Iniciando varredura do sistema...' });
-    patch({ exported: null, verification: null });
+    patch({ exported: null, verification: null, verifiedRun: null });
     try {
       const payload = await scanSystem(setScanProgress);
       if (!payload.data || !payload.data.junk) throw new Error('Retorno da API não possui os dados esperados.');
@@ -166,15 +178,54 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
   };
 
   // A verificação confere de novo os projetos de fora do pacote e devolve a lista atualizada
-  const applyVerification = (data) => {
-    patch({ verification: data });
+  const verify = async () => {
+    let data;
+    try {
+      data = await verifyBackup(destination);
+    } catch (err) {
+      data = { error: err.message };
+    }
+    patch((prev) => (prev.destination === destination ? { verification: data, verifiedRun: run } : {}));
     if (data.repos) onScanData((prev) => ({ ...prev, repos: data.repos }));
   };
 
   const recheckRepos = async () => {
     const { repos } = await checkRepos();
     onScanData((prev) => ({ ...prev, repos }));
-    if (verification && verification.exists) applyVerification(await verifyBackup(destination));
+    if (verification && verification.exists) await verify();
+  };
+
+  // Acabou uma cópia neste destino: confere na hora, sem esperar um clique
+  const toVerify = scanData && !isCopying && run !== verifiedRun ? run : null;
+  const onFinished = useEffectEvent(() => {
+    verify();
+    loadDrives(true);
+  });
+  useEffect(() => {
+    if (toVerify) onFinished();
+  }, [toVerify]);
+
+  // O HD pode voltar com outra letra no meio do backup
+  const onNewLetter = useEffectEvent((from, to) => {
+    patch((prev) => (prev.destination === from ? { destination: to } : {}));
+    loadDrives(true);
+  });
+  const jobPlace = useRef(null);
+  const jobRun = job && job.started_at;
+  const jobDestination = job && job.destination;
+  useEffect(() => {
+    const before = jobPlace.current;
+    jobPlace.current = { run: jobRun, destination: jobDestination };
+    if (before && before.run === jobRun && before.destination !== jobDestination) onNewLetter(before.destination, jobDestination);
+  }, [jobRun, jobDestination]);
+
+  // Mesmo pacote, de onde parou: não gera nada de novo
+  const continueBackup = async () => {
+    try {
+      await backup.start({ destination: job.destination });
+    } catch (err) {
+      notify(err.message, 'error');
+    }
   };
 
   const showUncovered = () => {
@@ -210,7 +261,7 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
   ];
   // O selo compara o que está marcado agora com o que entrou no pacote, em vez de lembrar que "já verificou":
   // assim ele não sobrevive a uma mudança na seleção nem a uma nova varredura.
-  const packed = (verification && verification.selection) || exported || null;
+  const packed = (state.verification && state.verification.selection) || exported || null;
   const missing = scanData ? missingFromPackage(currentSelection(scanData, state), packed) : [];
   const hasExported = Boolean(packed) && missing.length === 0;
   // Projetos com trabalho pendente que não estão no pacote também derrubam o selo
@@ -223,7 +274,8 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
   const oversized = selectedDrive && selectedDrive.max_file
     ? [...selectedGems, ...selectedExtras].filter((i) => i.largest > selectedDrive.max_file).map(friendlyName)
     : [];
-  const fitsInDrive = !selectedDrive || neededSpace <= selectedDrive.free;
+  // Com um backup já no destino só entra o que mudou, e quem sabe quanto falta é o servidor
+  const fitsInDrive = !selectedDrive || selectedDrive.has_backup || neededSpace <= selectedDrive.free;
   const license = scanData && licenseText(scanData.windows_license);
 
   return (
@@ -256,12 +308,21 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
 
       <FormatStepper
         hasScan={Boolean(scanData)}
-        hasExported={hasExported}
+        isCopying={isCopying}
         isStale={missing.length > 0}
         isVerified={hasExported && reposAtRisk.length === 0 && Boolean(verification && verification.ready)}
         hasRepoRisk={hasExported && reposAtRisk.length > 0}
         copyComplete={hasExported && Boolean(verification && verification.copy_complete)}
       />
+
+      {!scanData && !isScanning && (
+        <main className="format-main">
+          {job && job.status !== 'idle' && (
+            <BackupProgress job={job} onChange={backup.accept} onContinue={continueBackup} />
+          )}
+          {!isCopying && backup.known.length > 0 && <KnownBackups backups={backup.known} onStart={backup.start} />}
+        </main>
+      )}
 
       {isScanning && (
         <main>
@@ -319,20 +380,26 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
                 <>
                   {' · '}
                   <span className={fitsInDrive ? 'status-ok' : 'status-error'}>
-                    {fitsInDrive ? `Cabe no destino (${formatSize(selectedDrive.free)} livres)` : 'Espaço insuficiente no destino'}
+                    {fitsInDrive ? `${selectedDrive.has_backup ? 'Só copia o que mudou' : 'Cabe no destino'} (${formatSize(selectedDrive.free)} livres)` : 'Espaço insuficiente no destino'}
                   </span>
                 </>
               )}
             </p>
             <button type="button" className="btn-primary" onClick={scrollToExport}>
-              Configurar exportação <ArrowDown size={18} aria-hidden="true" />
+              {isCopying ? `Ver backup${progressPct(job) === null ? '' : ` (${progressPct(job)}%)`}` : 'Ir para o backup'} <ArrowDown size={18} aria-hidden="true" />
             </button>
           </div>
 
           <ExportPanel
             drives={drives}
             destination={destination}
-            onDestinationChange={(value) => patch({ destination: value, exported: null, verification: null })}
+            onDestinationChange={(value) => patch({
+              destination: value, exported: null, verification: null, verifiedRun: null,
+            })}
+            onReloadDrives={() => loadDrives(true)}
+            backup={backup}
+            onContinueBackup={continueBackup}
+            hasExported={hasExported}
             selectedSize={selectedSize}
             neededSpace={neededSpace}
             excludedGems={excludedGems}
@@ -351,8 +418,11 @@ export function FormatView({ scanData, onScanData, state, onStateChange, onRecov
             excludedBookmarks={excludedBookmarks}
             onToggleBookmark={toggleKey('excludedBookmarks')}
             verification={verification}
-            onVerification={applyVerification}
-            onExported={(selection) => patch({ exported: selection, verification: null })}
+            onVerify={verify}
+            onExported={(selection) => {
+              patch({ exported: selection, verification: null, verifiedRun: run });
+              loadDrives(true);
+            }}
           />
         </main>
       )}

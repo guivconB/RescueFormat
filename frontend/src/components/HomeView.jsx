@@ -19,7 +19,7 @@ const MODES = [
     glow: 'var(--accent-blue-glow)',
     title: 'Preparar formatação',
     text: 'Mapeie pastas importantes, programas do winget, Wi-Fi, chave do Windows e saúde física do disco.',
-    highlights: ['Backup com robocopy e drivers', 'Cofre criptografado Segredos.enc'],
+    highlights: ['Backup em um clique, com pausa e retomada', 'Cofre criptografado Segredos.enc'],
   },
   {
     id: 'recovery',

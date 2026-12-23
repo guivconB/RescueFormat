@@ -1,0 +1,385 @@
+/* Backup dentro do app: cartão de andamento, faixa nas outras telas e diálogo de programas abertos. */
+
+.backup-card {
+  --tone: var(--accent-blue);
+  --tone-glow: var(--accent-blue-glow);
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px;
+  scroll-margin-top: 200px; /* altura da barra do topo fixa */
+  border-radius: var(--radius-lg);
+  background: var(--surface-solid);
+  border: 1px solid var(--glass-border-strong);
+  box-shadow: var(--shadow-organic);
+}
+
+.backup-card.good, .backup-strip.good { --tone: var(--accent-emerald); --tone-glow: var(--accent-emerald-glow); }
+.backup-card.warn, .backup-strip.warn { --tone: var(--accent-amber); --tone-glow: var(--accent-amber-glow); }
+.backup-card.bad, .backup-strip.bad { --tone: var(--accent-red); --tone-glow: var(--accent-red-glow); }
+
+.backup-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.backup-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+  color: var(--tone);
+  background: var(--tone-glow);
+}
+
+.backup-title h3 {
+  font-size: 1.25rem;
+}
+
+.backup-title p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.backup-pct {
+  font-family: var(--font-display);
+  font-size: 2.4rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--tone);
+}
+
+.backup-bar {
+  --bar: var(--tone);
+  margin-top: 24px;
+}
+
+/* Ainda comparando: não há total para calcular a porcentagem */
+.backup-bar.unknown span {
+  width: 32%;
+  animation: backupSearch 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes backupSearch {
+  from { transform: translateX(0); }
+  to { transform: translateX(212%); }
+}
+
+.backup-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 16px 0 0;
+}
+
+.backup-stats dt {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.backup-stats dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* O caminho corta no começo: o nome do arquivo, que muda, fica sempre visível */
+.backup-current {
+  direction: rtl;
+  text-align: left;
+  margin: 16px 0 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.backup-note {
+  margin: 16px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.backup-note + .backup-note {
+  margin-top: 4px;
+}
+
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.backup-actions:empty {
+  display: none;
+}
+
+.backup-items {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--glass-border);
+}
+
+.backup-items summary,
+.backup-errors summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+}
+
+.backup-items summary:focus-visible,
+.backup-errors summary:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
+
+.backup-items > ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 336px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--glass-border-strong) transparent;
+}
+
+.backup-items > ul > li {
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--transition-fast);
+}
+
+.backup-items > ul > li.copying {
+  background: var(--tone-glow);
+}
+
+.backup-item-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.backup-item-name {
+  overflow-wrap: anywhere;
+}
+
+.pending .backup-item-name,
+.backup-waiting {
+  color: var(--text-muted);
+}
+
+.backup-item-detail {
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.backup-errors {
+  margin: 8px 0 0 24px;
+  font-size: 0.86rem;
+}
+
+.backup-errors ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.backup-errors li {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0;
+  color: var(--text-secondary);
+}
+
+.backup-errors code {
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* === Faixa nas outras telas === */
+.backup-strip {
+  --tone: var(--accent-blue);
+  --tone-glow: var(--accent-blue-glow);
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px auto 0;
+  box-shadow: var(--shadow-floating);
+  padding: 8px 24px;
+  color: var(--text-primary);
+  background: var(--surface-solid);
+  border: 1px solid var(--tone);
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.backup-strip svg,
+.backup-strip strong {
+  color: var(--tone);
+  flex-shrink: 0;
+}
+
+.backup-strip:hover {
+  background: linear-gradient(var(--tone-glow), var(--tone-glow)), var(--surface-solid);
+}
+
+.backup-strip-go {
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* === Escolhas do backup === */
+.backup-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  max-width: 760px;
+  cursor: pointer;
+}
+
+.backup-option input {
+  width: 18px;
+  height: 18px;
+  margin-top: 4px;
+  accent-color: var(--accent-emerald);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.backup-option span {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.backup-option strong {
+  display: block;
+  color: var(--text-primary);
+  font-size: 1rem;
+}
+
+.backup-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  text-align: center;
+}
+
+.space-meter p {
+  margin: 8px 0 0;
+}
+
+/* === Backups que este PC já fez === */
+.known-backups {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px;
+  border-radius: var(--radius-lg);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+}
+
+.known-backups h2 {
+  font-size: 1.25rem;
+}
+
+.known-backups > p {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.known-backups ul {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.known-backups li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--glass-border);
+}
+
+.known-backups li:last-child {
+  padding-bottom: 0;
+}
+
+.known-backups li > svg {
+  color: var(--accent-blue);
+  flex-shrink: 0;
+}
+
+.known-backups li > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.known-backups strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.known-backups li span {
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.apps-dialog .dialog-head h2 {
+  color: var(--accent-amber);
+}
+
+.apps-dialog .confirm-list li {
+  display: block;
+}
+
+@media (max-width: 640px) {
+  .backup-card {
+    padding: 16px;
+  }
+
+  .backup-icon {
+    display: none;
+  }
+
+  .backup-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .backup-pct {
+    font-size: 1.8rem;
+  }
+
+  .backup-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .backup-stats div:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .backup-actions button {
+    flex: 1 1 auto;
+  }
+
+  .backup-strip-go {
+    display: none;
+  }
+}

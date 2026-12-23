@@ -54,6 +54,15 @@ export const loadSavedPlan = () => request('/load');
 export const unlockSecrets = (password) => request('/unlock', { password });
 export const exportPlan = (options) => request('/export', options);
 export const verifyBackup = (destination) => request(`/backup/verify?destination=${encodeURIComponent(destination)}`);
+// O backup roda no servidor: estas rotas devolvem o andamento (backup_job.py)
+export const startBackup = ({ destination, drivers = false, ignoreOpenApps = false }) => request('/backup/start', {
+  destination, drivers, ignore_open_apps: ignoreOpenApps,
+});
+export const backupStatus = () => request('/backup/status');
+export const pauseBackup = () => request('/backup/pause', {});
+export const resumeBackup = () => request('/backup/resume', {});
+export const stopBackup = () => request('/backup/stop', {});
+export const knownBackups = () => request('/backup/known');
 export const openBackupFolder = (destination = null) => request('/backup/open', { destination });
 export const checkRepos = () => request('/repos/check', {});
 export const openRepo = (repoId) => request('/repos/open', { repo_id: repoId });

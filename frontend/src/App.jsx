@@ -1,12 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './App.css';
 import './cleanup.css';
+import { BackupStrip } from './components/BackupProgress';
 import { CleanupView } from './components/CleanupView';
 import { FormatView } from './components/FormatView';
 import { HomeView } from './components/HomeView';
+import { OpenAppsDialog } from './components/OpenAppsDialog';
 import { RecoveryView } from './components/RecoveryView';
 import { useToast } from './components/Toast';
 import { TopBar } from './components/TopBar';
+import { useBackupJob } from './hooks/useBackupJob';
+import { describeJob, isActive } from './lib/backup';
 import { loadSavedPlan } from './services/api';
 
 // Só orquestra as telas: início, limpeza, preparar formatação e restauração.
@@ -21,7 +25,8 @@ function App() {
   const [savedPlan, setSavedPlan] = useState(null);
   const [formatState, setFormatState] = useState({
     exported: null, // seleção que entrou no último pacote gerado para este destino
-    verification: null, // resposta do último "Verificar se o backup terminou"
+    verification: null, // resposta da última verificação do destino
+    verifiedRun: null, // cópia a que ela se refere (runKey)
     includedExtras: [],
     excludedGems: [],
     excludedPackages: [],
@@ -36,6 +41,37 @@ function App() {
     report: null,
     activeTab: 'clean',
   });
+
+  const backup = useBackupJob();
+  const { job } = backup;
+  const isCopying = isActive(job);
+
+  // Quem está em outra tela também fica sabendo que o backup acabou
+  const wasCopying = useRef(false);
+  useEffect(() => {
+    if (wasCopying.current && !isCopying) {
+      const { title, tone } = describeJob(job);
+      notify(title, tone === 'good' ? 'success' : tone === 'bad' ? 'error' : 'info');
+    }
+    wasCopying.current = isCopying;
+  }, [isCopying, job, notify]);
+
+  const retryStart = (options) => async () => {
+    try {
+      await backup.start(options, true);
+    } catch (err) {
+      backup.cancelStart();
+      notify(err.message, 'error');
+    }
+  };
+
+  const showBackup = () => {
+    setMode('format');
+    requestAnimationFrame(() => {
+      const card = document.getElementById('backup-card');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
   const openSavedPlan = async () => {
     try {
@@ -70,7 +106,19 @@ function App() {
         onSelect={select}
         hasScanData={Boolean(scanData)}
         hasCleanupData={Boolean(cleanupState.data)}
-      />
+      >
+        {isCopying && mode !== 'format' && <BackupStrip job={job} onOpen={showBackup} />}
+      </TopBar>
+
+      {backup.blocked && (
+        <OpenAppsDialog
+          apps={backup.blocked.apps}
+          retried={backup.blocked.retried}
+          onRetry={retryStart(backup.blocked.options)}
+          onIgnore={retryStart({ ...backup.blocked.options, ignoreOpenApps: true })}
+          onCancel={backup.cancelStart}
+        />
+      )}
 
       {mode === 'recovery' && recoveryData ? (
         <RecoveryView
@@ -86,6 +134,7 @@ function App() {
           onScanData={setScanData}
           state={formatState}
           onStateChange={setFormatState}
+          backup={backup}
           onRecovery={() => {
             setRecoveryOrigin('format');
             setMode('recovery');

@@ -1,16 +1,19 @@
 import { useState } from 'react';
-import { AlertTriangle, CheckCircle2, FolderOpen, HardDriveDownload, Lock, Save, ShieldCheck, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FolderOpen, HardDriveDownload, Lock, Package, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { isActive } from '../lib/backup';
 import { formatSize, friendlyName, MIN_PASSWORD_LENGTH } from '../lib/format';
 import { shortList } from '../lib/selection';
-import { exportPlan, openBackupFolder, verifyBackup } from '../services/api';
+import { exportPlan, openBackupFolder } from '../services/api';
+import { BackupProgress } from './BackupProgress';
 import { BeforeFormatChecklist } from './BeforeFormatChecklist';
 import { BookmarksPanel } from './BookmarksPanel';
 import { useToast } from './Toast';
 
 const PROBLEM_TEXT = {
-  failed: 'a cópia falhou; feche os programas que usam a pasta e rode o backup de novo (detalhes no backup.log)',
-  source_missing: 'a pasta não existe mais no PC; mapeie o sistema e gere o pacote de novo',
-  not_found: 'foi copiada, mas sumiu do destino; rode o backup de novo',
+  failed: 'a cópia falhou; feche os programas que usam a pasta e faça o backup de novo',
+  corrupted: 'o conteúdo copiado ficou diferente do original; faça o backup de novo e, se repetir, troque o disco de destino',
+  source_missing: 'a pasta não existe mais no PC; mapeie o sistema e faça o backup de novo',
+  not_found: 'foi copiada, mas sumiu do destino; faça o backup de novo',
   not_run: 'ainda não foi copiada',
   too_big: 'tem arquivo de 4 GB ou mais, e esta unidade em FAT32 não aceita; use uma unidade em exFAT ou NTFS',
 };
@@ -52,8 +55,12 @@ export function ExportPanel({
   missing,
   skipped,
   onShowSkipped,
+  backup,
+  onContinueBackup,
+  onReloadDrives,
+  hasExported,
   verification,
-  onVerification,
+  onVerify,
   onExported,
 }) {
   const notify = useToast();
@@ -61,7 +68,12 @@ export function ExportPanel({
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [result, setResult] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [driversChoice, setDriversChoice] = useState(null); // null = a sugestão do app
+  const { job } = backup;
+  const isCopying = isActive(job);
+  const showsJob = isCopying || (job && job.status !== 'idle' && job.destination === destination);
 
   const passwordError = password && password.length < MIN_PASSWORD_LENGTH
     ? `A senha precisa ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`
@@ -70,7 +82,11 @@ export function ExportPanel({
       : '';
 
   const selectedDrive = drives.find((d) => d.id === destination);
-  const spaceError = selectedDrive && neededSpace > selectedDrive.free
+  // Com um backup já no destino só entra o que mudou, e quem confere o espaço é o servidor
+  const hasBackup = Boolean(selectedDrive && selectedDrive.has_backup);
+  const withDrivers = driversChoice === null ? !(selectedDrive && selectedDrive.has_drivers) : driversChoice;
+  const needsPackage = !hasExported || Boolean(password) || Boolean(verification && !verification.can_copy);
+  const spaceError = selectedDrive && !hasBackup && neededSpace > selectedDrive.free
     ? `Espaço insuficiente: precisa de ${formatSize(neededSpace)} e há ${formatSize(selectedDrive.free)} livres. Desmarque pastas ou escolha outro destino.`
     : '';
 
@@ -83,9 +99,9 @@ export function ExportPanel({
       ? 'var(--accent-amber)'
       : 'var(--accent-emerald)';
 
-  const submit = async (e) => {
-    e.preventDefault();
-    if (passwordError || spaceError) return;
+  // Grava no destino o plano, o cofre, o guia offline e os scripts. Devolve se deu certo.
+  const generate = async () => {
+    let done = false;
     setResult(null);
     setIsExporting(true);
     try {
@@ -101,20 +117,34 @@ export function ExportPanel({
       onExported(payload.selection);
       setPassword('');
       setPasswordConfirm('');
+      done = true;
     } catch (err) {
       console.error(err);
-      setResult({ ok: false, message: 'Erro ao exportar o plano: ' + err.message });
+      setResult({ ok: false, message: 'Erro ao gerar o pacote: ' + err.message });
     }
     setIsExporting(false);
+    return done;
+  };
+
+  const isBlocked = Boolean(passwordError || spaceError) || isExporting || isStarting || isCopying;
+
+  const backupNow = async (e) => {
+    e.preventDefault();
+    if (isBlocked) return;
+    if (needsPackage && !(await generate())) return;
+    setIsStarting(true);
+    try {
+      await backup.start({ destination, drivers: withDrivers });
+      setDriversChoice(null);
+    } catch (err) {
+      setResult({ ok: false, message: 'O backup não começou: ' + err.message });
+    }
+    setIsStarting(false);
   };
 
   const checkBackup = async () => {
     setIsVerifying(true);
-    try {
-      onVerification(await verifyBackup(destination));
-    } catch (err) {
-      onVerification({ error: err.message });
-    }
+    await onVerify();
     setIsVerifying(false);
   };
 
@@ -139,7 +169,7 @@ export function ExportPanel({
         : 'Falta concluir a cópia no destino';
 
   return (
-    <form id="export-panel" className="export-container" onSubmit={submit}>
+    <form id="export-panel" className="export-container" onSubmit={backupNow}>
       <div className="export-grid">
         <div className="asset-box secure-box">
           <h3 style={{ color: 'var(--accent-amber)' }}>
@@ -171,6 +201,12 @@ export function ExportPanel({
             />
           </div>
           {passwordError && <p className="error-msg" role="alert">{passwordError}</p>}
+          {!password && needsPackage && selectedDrive && selectedDrive.has_vault && (
+            <p className="warning-msg">
+              <AlertTriangle size={16} className="icon-inline" aria-hidden="true" />
+              Já existe um cofre neste destino. O próximo pacote vai trocar o cofre: sem uma senha aqui, ele é apagado.
+            </p>
+          )}
         </div>
 
         <div className="asset-box secure-box destination-box">
@@ -178,14 +214,20 @@ export function ExportPanel({
             <HardDriveDownload size={20} className="icon-inline" aria-hidden="true" />
             2. Onde gravar o backup
           </h3>
-          <p>Escolha um pen drive ou HD externo. Os scripts e as cópias ficarão juntos nessa pasta.</p>
+          <p>
+            Escolha um pen drive ou HD externo. Conectou agora?{' '}
+            <button type="button" className="link-btn" onClick={onReloadDrives} disabled={isCopying}>
+              <RefreshCw size={14} aria-hidden="true" /> Atualizar a lista
+            </button>
+          </p>
           <select
             className="password-input destination-select"
             aria-label="Destino do backup"
             value={destination}
-            disabled={isVerifying || isExporting}
+            disabled={isVerifying || isExporting || isCopying}
             onChange={(e) => {
               onDestinationChange(e.target.value);
+              setDriversChoice(null);
               setResult(null);
             }}
           >
@@ -200,10 +242,13 @@ export function ExportPanel({
 
           <div className="space-meter">
             <div className="space-meter-head">
-              <span>Necessário: <strong>{formatSize(neededSpace) || '0 KB'}</strong> ({formatSize(selectedSize) || '0 KB'} + drivers)</span>
+              <span>
+                {hasBackup ? 'Tamanho total' : 'Necessário'}: <strong>{formatSize(neededSpace) || '0 KB'}</strong> ({formatSize(selectedSize) || '0 KB'} + drivers)
+              </span>
               {selectedDrive && <span>Disponível: <strong>{formatSize(selectedDrive.free)}</strong></span>}
             </div>
-            {selectedDrive && (
+            {hasBackup && <p>Já há um backup aqui: só entra o que mudou desde a última cópia.</p>}
+            {selectedDrive && !hasBackup && (
               <div
                 className="volume-bar"
                 style={{ '--bar': barColor }}
@@ -265,23 +310,34 @@ export function ExportPanel({
         <p className="skipped-line" role="status">
           <AlertTriangle size={16} aria-hidden="true" />
           <span>
-            <strong>O pacote está desatualizado.</strong> Você marcou e ele não tem: {shortList(missing)}. Gere de novo e rode
-            o Realizar_Backup.bat outra vez.
+            <strong>O pacote está desatualizado.</strong> Você marcou e ele não tem: {shortList(missing)}. Faça o backup
+            de novo para incluir.
           </span>
         </p>
       )}
 
-      <button
-        type="submit"
-        className="btn-success"
-        disabled={Boolean(passwordError || spaceError) || isExporting}
-        aria-busy={isExporting}
-      >
-        <Save size={22} aria-hidden="true" />
-        {isExporting ? 'Gerando pacote (o winget leva alguns segundos)...' : 'Gerar Scripts de Backup e Restauração'}
-      </button>
+      {showsJob && <BackupProgress job={job} onChange={backup.accept} onContinue={onContinueBackup} />}
 
-      {result && (
+      {!isCopying && (
+        <>
+          <label className="backup-option">
+            <input type="checkbox" checked={withDrivers} onChange={(e) => setDriversChoice(e.target.checked)} />
+            <span>
+              <strong>Incluir os drivers do Windows</strong>
+              {selectedDrive && selectedDrive.has_drivers
+                ? 'Já estão neste destino. Marque só se você trocou alguma peça ou atualizou drivers.'
+                : 'Ajudam se a internet ou o vídeo não funcionarem depois de formatar. O Windows pede permissão de administrador só para isso.'}
+            </span>
+          </label>
+
+          <button type="submit" className="btn-success" disabled={isBlocked} aria-busy={isExporting || isStarting}>
+            <HardDriveDownload size={22} aria-hidden="true" />
+            {isExporting ? 'Preparando (o winget leva alguns segundos)...' : 'Fazer backup agora'}
+          </button>
+        </>
+      )}
+
+      {result && !isCopying && (
         <p className={result.ok ? 'success-msg' : 'error-msg'} role={result.ok ? 'status' : 'alert'}>
           {result.message}
           {result.ok && ' O arquivo Guia_de_Sobrevivencia.html (funciona sem Python) também foi criado na mesma pasta.'}
@@ -293,11 +349,18 @@ export function ExportPanel({
           <FolderOpen size={20} aria-hidden="true" />
           Abrir pasta no Explorer
         </button>
-        <button type="button" className="btn-secondary" onClick={checkBackup} disabled={isVerifying || isExporting}>
+        <button type="button" className="btn-secondary" onClick={checkBackup} disabled={isVerifying || isExporting || isCopying}>
           <ShieldCheck size={20} aria-hidden="true" />
-          {isVerifying ? 'Verificando pasta...' : 'Verificar se o backup terminou'}
+          {isVerifying ? 'Verificando pasta...' : 'Verificar o backup'}
+        </button>
+        <button type="button" className="btn-secondary" onClick={generate} disabled={isBlocked}>
+          <Package size={20} aria-hidden="true" />
+          Só gerar o pacote
         </button>
       </div>
+      <p className="backup-hint">
+        Prefere copiar sem o app? Gere só o pacote e abra o <code className="inline-code">Realizar_Backup.bat</code> na pasta de destino.
+      </p>
 
       {verification && (
         <div className={`asset-box verify-box ${isReady ? 'ready' : ''}`} role="status">
@@ -305,7 +368,7 @@ export function ExportPanel({
             <p className="error-msg">{verification.error}</p>
           ) : !verification.exists ? (
             <p className="warning-msg" style={{ marginTop: 0 }}>
-              Nenhum plano encontrado ainda em <code className="inline-code">{verification.export_dir}</code>. Gere o pacote acima primeiro.
+              Nenhum plano encontrado ainda em <code className="inline-code">{verification.export_dir}</code>. Clique em &quot;Fazer backup agora&quot;.
             </p>
           ) : (
             <>
@@ -317,19 +380,19 @@ export function ExportPanel({
               {locationWarning && <p className="warning-msg">{locationWarning.text}</p>}
               {riskyNames(false).length > 0 && (
                 <p className="warning-msg">
-                  Fora do backup e com trabalho que não está em nenhum servidor: {shortList(riskyNames(false), 5)}. Faça commit e push,
-                  ou inclua a pasta no backup e gere o pacote de novo. Depois, verifique outra vez.
+                  Fora do backup e com trabalho que não está em nenhum servidor: {shortList(riskyNames(false), 5)}. Faça commit e push
+                  e verifique outra vez, ou inclua a pasta e faça o backup de novo.
                 </p>
               )}
               {riskyNames(true).length > 0 && (
                 <p className="warning-msg">
-                  Fora do backup, e o Git não conseguiu verificar: {shortList(riskyNames(true), 5)}. Inclua a pasta no backup ou
-                  confira o projeto e verifique outra vez.
+                  Fora do backup, e o Git não conseguiu verificar: {shortList(riskyNames(true), 5)}. Inclua a pasta e faça o
+                  backup de novo, ou confira o projeto e verifique outra vez.
                 </p>
               )}
               {isStale && (
                 <p className="warning-msg">
-                  Este backup não tem: {shortList(missing)}. Gere o pacote de novo e rode o Realizar_Backup.bat outra vez.
+                  Este backup não tem: {shortList(missing)}. Faça o backup de novo para incluir.
                 </p>
               )}
               {verification.copy_complete && verification.databases.length > 0 && (
@@ -349,7 +412,7 @@ export function ExportPanel({
                     <span className="verify-label">
                       {c.ok
                         ? <CheckCircle2 size={16} className="status-ok" aria-hidden="true" />
-                        : <XCircle size={16} className={c.id === 'drivers' ? 'status-partial' : 'status-error'} aria-hidden="true" />}
+                        : <XCircle size={16} className={c.optional ? 'status-partial' : 'status-error'} aria-hidden="true" />}
                       {c.label}
                     </span>
                     <span className="verify-detail">{c.detail}</span>

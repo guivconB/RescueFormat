@@ -18,7 +18,7 @@ export function DatabaseGroup({ items }) {
       </div>
       <p className="uncovered-hint">
         O app não copia estes itens, porque copiar os arquivos enquanto estão em uso pode corromper a cópia. Exporte os que você
-        usa para uma pasta marcada no backup, como Documentos, antes de rodar o <code className="inline-code">Realizar_Backup.bat</code>.
+        usa para uma pasta marcada no backup, como Documentos, antes de fazer o backup.
       </p>
       <ul className="file-list database-list">
         {items.map((item) => {

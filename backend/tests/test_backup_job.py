@@ -304,3 +304,25 @@ def test_routes_require_token(client, action):
 
 def test_start_rejects_unknown_destination(client, drive):
     assert _post(client, "start", destination="C:\\").status_code == 400
+
+
+def test_known_backups_continue_without_scanning(ready, drive, monkeypatch):
+    def known():
+        return ready.get("/api/backup/known", headers=TOKEN).json()["backups"]
+
+    assert [(b["destination"], b["finished"], b["last_finished"]) for b in known()] == [("E:\\", False, None)]
+    assert "gems" not in known()[0]  # a tela não precisa dos caminhos
+    _start(ready)
+    _wait(ready, "done")
+    assert known()[0]["finished"] is True
+
+    monkeypatch.setattr(main, "_last_scan", None)  # o app foi aberto de novo
+    _start(ready)
+    _wait(ready, "done")
+    drive.unplug()
+    assert known() == []
+    drive.plug("F")
+    assert known()[0]["destination"] == "F:\\"
+    # Um pacote gerado por outro PC no mesmo HD não aparece
+    (drive.folder / "RescueFormat_Backup" / backup_job.PLAN_NAME).write_text('{"backup_id": "outro"}')
+    assert known() == []
