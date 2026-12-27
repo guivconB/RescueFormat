@@ -63,7 +63,7 @@ Marque o que quiser, clique em **Simular limpeza**, confira a lista e confirme. 
 ## 🧠 Como o Ciclo de Vida Funciona (Pré e Pós Formatação)
 
 ### 1. Modo Pré-Formatação (O Mapeamento)
-Ao abrir a interface no navegador (`http://localhost:5173`), escolha **Preparar formatação** e clique em **"Mapear Sistema Agora"**. O painel exibirá:
+Ao abrir a interface no navegador (`http://localhost:5173`, ou a próxima porta livre se ela estiver ocupada), escolha **Preparar formatação** e clique em **"Mapear Sistema Agora"**. O painel exibirá:
 - 🔴 **Lixo Recomendado:** Caches e arquivos temporários (o botão **Limpar antes do backup** abre o modo de limpeza).
 - 🟢 **Ouro Encontrado (Gems):** Pastas vitais de desenvolvimento (`.vscode`, `antigravity`, etc).
 - 🔵 **Arquivos Pesados:** Tudo acima de 100MB no seu PC.
